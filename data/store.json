@@ -1,0 +1,554 @@
+{
+  "bots": [
+    {
+      "id": "bot_northstar",
+      "name": "Northstar Support",
+      "websiteUrl": "https://northstarcloud.io",
+      "description": "Customer support and onboarding assistant for Northstar Cloud infrastructure.",
+      "createdAt": "2026-11-27T09:22:00.000Z",
+      "updatedAt": "2026-12-11T03:23:07.261Z",
+      "lastTrainedAt": "2026-12-11T03:22:49.208Z",
+      "promptConfig": {
+        "tone": "friendly",
+        "warmth": 3,
+        "formality": 4,
+        "responseLength": "balanced",
+        "customSystemPrompt": "Prioritize accurate plan pricing, security compliance details (SOC 2 Type II, SAML SSO), and API rate limits. Always give direct steps when asked about workspace setup.",
+        "fallbackBehavior": "strict_handoff",
+        "handoffEmail": "support@northstarcloud.io",
+        "includeCitations": true
+      },
+      "widgetConfig": {
+        "accentColor": "#2563EB",
+        "position": "bottom-right",
+        "launcherLabel": "Ask Northstar",
+        "greeting": "Hi there! Ask me anything about Northstar plans, SSO setup, or API limits.",
+        "placeholder": "Ask a question about Northstar...",
+        "starterQuestions": [
+          "What is included in the Pro plan?",
+          "How do I enable SAML SSO?",
+          "What are your API rate limits?"
+        ],
+        "allowedDomains": [
+          "northstarcloud.io",
+          "docs.northstarcloud.io"
+        ],
+        "collectFeedback": true
+      }
+    },
+    {
+      "id": "bot_veloce",
+      "name": "Veloce Barista Guide",
+      "websiteUrl": "https://velocecoffee.com",
+      "description": "Order concierge and espresso brewing guide for Veloce Coffee Roasters.",
+      "createdAt": "2026-12-01T11:22:00.000Z",
+      "updatedAt": "2026-12-10T16:22:00.000Z",
+      "lastTrainedAt": "2026-12-10T12:22:00.000Z",
+      "promptConfig": {
+        "tone": "friendly",
+        "warmth": 5,
+        "formality": 2,
+        "responseLength": "concise",
+        "customSystemPrompt": "Be warm and enthusiastic about specialty coffee. Mention free shipping over $45 when shipping comes up, and help customers pick roast profiles.",
+        "fallbackBehavior": "helpful_caution",
+        "handoffEmail": "hello@velocecoffee.com",
+        "includeCitations": true
+      },
+      "widgetConfig": {
+        "accentColor": "#0F766E",
+        "position": "bottom-right",
+        "launcherLabel": "Coffee Help",
+        "greeting": "Welcome to Veloce! Need help picking a roast or checking shipping times?",
+        "placeholder": "Ask about roasts, subscriptions, or shipping...",
+        "starterQuestions": [
+          "When do coffee orders ship?",
+          "Can I pause my subscription?",
+          "Which roast is best for espresso?"
+        ],
+        "allowedDomains": [
+          "velocecoffee.com"
+        ],
+        "collectFeedback": true
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "src_50afb5662992",
+      "botId": "bot_northstar",
+      "type": "faq",
+      "title": "Weekend Support Hours",
+      "question": "Do you offer weekend support?",
+      "content": "Enterprise workspaces receive 24/7 weekend Slack and email support.",
+      "wordCount": 16,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-11T03:22:49.207Z"
+    },
+    {
+      "id": "src_ns_pricing",
+      "botId": "bot_northstar",
+      "type": "website",
+      "title": "Pricing & Plans — Northstar Cloud",
+      "url": "https://northstarcloud.io/pricing",
+      "content": "Northstar Cloud offers three tiers. Starter is $0/month for up to 3 team members and 100k API requests. Pro is $49/month per workspace with unlimited team members, 2M monthly API requests, priority email support, and 30-day audit logs. Enterprise offers custom volume pricing, SAML 2.0 Single Sign-On, dedicated VPC peering, 99.99% uptime SLA, and 24/7 Slack channel support. Annual billing includes a 20% discount.",
+      "wordCount": 64,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-10T09:22:00.000Z"
+    },
+    {
+      "id": "src_ns_sso",
+      "botId": "bot_northstar",
+      "type": "website",
+      "title": "SAML SSO Configuration Guide",
+      "url": "https://northstarcloud.io/docs/sso",
+      "content": "SAML 2.0 Single Sign-On is available on Enterprise workspaces. Navigate to Settings > Identity & Access > Enable SAML SSO. Upload your IdP metadata XML from Okta, Azure AD, or Google Workspace, verify your domain TXT record, and test login with a non-admin member before enforcing SSO workspace-wide.",
+      "wordCount": 48,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-10T09:22:00.000Z"
+    },
+    {
+      "id": "src_ns_api",
+      "botId": "bot_northstar",
+      "type": "website",
+      "title": "API Rate Limits & Quotas",
+      "url": "https://northstarcloud.io/docs/api-limits",
+      "content": "REST API endpoints allow 120 requests per minute on Starter, 600 requests per minute on Pro, and custom burst limits up to 5,000 requests per minute on Enterprise. Exceeding the quota returns HTTP 429 with a Retry-After header.",
+      "wordCount": 38,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-09T14:22:00.000Z"
+    },
+    {
+      "id": "src_ns_faq_refund",
+      "botId": "bot_northstar",
+      "type": "faq",
+      "title": "Annual Plan Refund Policy",
+      "question": "What is your refund policy on annual plans?",
+      "content": "Annual Pro subscriptions are eligible for a full refund within 14 days of purchase or renewal. Contact support@northstarcloud.io with your workspace ID to request a refund.",
+      "wordCount": 36,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-11T08:22:00.000Z"
+    },
+    {
+      "id": "src_ns_note_soc2",
+      "botId": "bot_northstar",
+      "type": "text",
+      "title": "Security & SOC 2 Compliance Note",
+      "content": "Northstar Cloud is SOC 2 Type II certified and GDPR compliant. All customer data is encrypted at rest using AES-256 and in transit via TLS 1.3. Enterprise customers can request our latest SOC 2 report from the Trust Center.",
+      "wordCount": 39,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-11T08:22:00.000Z"
+    },
+    {
+      "id": "src_vc_shipping",
+      "botId": "bot_veloce",
+      "type": "website",
+      "title": "Roasting & Shipping Schedule",
+      "url": "https://velocecoffee.com/shipping",
+      "content": "We roast whole bean and ground coffee Monday through Thursday in Portland. Orders placed before 11:00 AM PT roast and ship the same day. Standard US shipping takes 2 to 4 business days and is free on orders over $45.",
+      "wordCount": 40,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-10T12:22:00.000Z"
+    },
+    {
+      "id": "src_vc_subs",
+      "botId": "bot_veloce",
+      "type": "website",
+      "title": "Coffee Subscriptions FAQ",
+      "url": "https://velocecoffee.com/subscriptions",
+      "content": "Subscribers save 15% on every bag and can pause, skip a shipment, swap roasts, or cancel anytime from their account portal with zero fees.",
+      "wordCount": 24,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-10T12:22:00.000Z"
+    },
+    {
+      "id": "src_vc_espresso",
+      "botId": "bot_veloce",
+      "type": "faq",
+      "title": "Best Espresso Blend Recommendation",
+      "question": "Which roast do you recommend for espresso?",
+      "content": "Our Velvet Crema Espresso (medium-dark roast with notes of dark chocolate and toasted hazelnut) is our signature pull for home espresso machines and milk drinks.",
+      "wordCount": 34,
+      "chunkCount": 1,
+      "status": "trained",
+      "updatedAt": "2026-12-10T12:22:00.000Z"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "sess_9feb53dc9522",
+      "botId": "bot_northstar",
+      "visitorLabel": "Studio Test #1276",
+      "pageUrl": "https://northstarcloud.io",
+      "sourceChannel": "simulator",
+      "status": "resolved",
+      "feedback": null,
+      "startedAt": "2026-12-11T03:23:07.378Z",
+      "updatedAt": "2026-12-11T03:23:09.553Z",
+      "messages": [
+        {
+          "id": "msg_2ec2c2949e",
+          "role": "user",
+          "content": "Do you offer weekend support?",
+          "createdAt": "2026-12-11T03:23:07.378Z"
+        },
+        {
+          "id": "msg_ce5b3edd02",
+          "role": "assistant",
+          "content": "Yes, we do! Enterprise workspaces receive 24/7 weekend support via Slack and email. \n\nIf you'd like to learn more about our Enterprise plan or have any other questions, please feel free to reach out to us at support@northstarcloud.io.",
+          "createdAt": "2026-12-11T03:23:09.553Z",
+          "latencyMs": 2175,
+          "citations": [
+            {
+              "sourceId": "src_50afb5662992",
+              "sourceTitle": "Weekend Support Hours"
+            },
+            {
+              "sourceId": "src_ns_pricing",
+              "sourceTitle": "Pricing & Plans — Northstar Cloud",
+              "sourceUrl": "https://northstarcloud.io/pricing"
+            },
+            {
+              "sourceId": "src_ns_faq_refund",
+              "sourceTitle": "Annual Plan Refund Policy"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_1",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4821",
+      "pageUrl": "https://northstarcloud.io/pricing",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "positive",
+      "startedAt": "2026-12-11T13:22:00.000Z",
+      "updatedAt": "2026-12-11T13:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_ns_1a",
+          "role": "user",
+          "content": "What is included in the Pro plan?",
+          "createdAt": "2026-12-11T13:22:00.000Z"
+        },
+        {
+          "id": "m_ns_1b",
+          "role": "assistant",
+          "content": "The Pro plan is $49/month per workspace (or 20% off with annual billing) and includes unlimited team members, 2M monthly API requests, priority email support, and 30-day audit logs.",
+          "createdAt": "2026-12-11T13:22:00.000Z",
+          "latencyMs": 680,
+          "citations": [
+            {
+              "sourceId": "src_ns_pricing",
+              "sourceTitle": "Pricing & Plans — Northstar Cloud",
+              "sourceUrl": "https://northstarcloud.io/pricing"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_2",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4814",
+      "pageUrl": "https://northstarcloud.io/docs/sso",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "positive",
+      "startedAt": "2026-12-11T10:22:00.000Z",
+      "updatedAt": "2026-12-11T10:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_ns_2a",
+          "role": "user",
+          "content": "How do I enable SAML SSO with Okta?",
+          "createdAt": "2026-12-11T10:22:00.000Z"
+        },
+        {
+          "id": "m_ns_2b",
+          "role": "assistant",
+          "content": "On Enterprise workspaces, go to Settings > Identity & Access > Enable SAML SSO. Upload your Okta IdP metadata XML, verify your domain TXT record, and test sign-in with a non-admin member before enforcing SSO workspace-wide.",
+          "createdAt": "2026-12-11T10:22:00.000Z",
+          "latencyMs": 740,
+          "citations": [
+            {
+              "sourceId": "src_ns_sso",
+              "sourceTitle": "SAML SSO Configuration Guide",
+              "sourceUrl": "https://northstarcloud.io/docs/sso"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_3",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4790",
+      "pageUrl": "https://northstarcloud.io/pricing",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "negative",
+      "startedAt": "2026-12-10T17:22:00.000Z",
+      "updatedAt": "2026-12-11T03:23:09.991Z",
+      "messages": [
+        {
+          "id": "m_ns_3a",
+          "role": "user",
+          "content": "Do you offer HIPAA Business Associate Agreements (BAA)?",
+          "createdAt": "2026-12-10T17:22:00.000Z"
+        },
+        {
+          "id": "m_ns_3b",
+          "role": "assistant",
+          "content": "Our documentation confirms SOC 2 Type II and GDPR compliance, though HIPAA BAA availability is not listed here. Please reach out to support@northstarcloud.io and our compliance team can confirm.",
+          "createdAt": "2026-12-10T17:22:00.000Z",
+          "latencyMs": 890,
+          "citations": [
+            {
+              "sourceId": "src_ns_note_soc2",
+              "sourceTitle": "Security & SOC 2 Compliance Note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_4",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4762",
+      "pageUrl": "https://northstarcloud.io/docs/api-limits",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "positive",
+      "startedAt": "2026-12-09T15:22:00.000Z",
+      "updatedAt": "2026-12-09T15:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_ns_4a",
+          "role": "user",
+          "content": "What are your API rate limits?",
+          "createdAt": "2026-12-09T15:22:00.000Z"
+        },
+        {
+          "id": "m_ns_4b",
+          "role": "assistant",
+          "content": "Starter allows 120 requests/minute, Pro allows 600 requests/minute, and Enterprise supports custom burst limits up to 5,000 requests/minute. Exceeding your limit returns HTTP 429 with a Retry-After header.",
+          "createdAt": "2026-12-09T15:22:00.000Z",
+          "latencyMs": 620,
+          "citations": [
+            {
+              "sourceId": "src_ns_api",
+              "sourceTitle": "API Rate Limits & Quotas",
+              "sourceUrl": "https://northstarcloud.io/docs/api-limits"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_5",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4739",
+      "pageUrl": "https://northstarcloud.io/pricing",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": null,
+      "startedAt": "2026-12-08T12:22:00.000Z",
+      "updatedAt": "2026-12-08T12:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_ns_5a",
+          "role": "user",
+          "content": "What is your refund policy on annual plans?",
+          "createdAt": "2026-12-08T12:22:00.000Z"
+        },
+        {
+          "id": "m_ns_5b",
+          "role": "assistant",
+          "content": "Annual Pro subscriptions qualify for a full refund within 14 days of purchase or renewal. Just email support@northstarcloud.io with your workspace ID.",
+          "createdAt": "2026-12-08T12:22:00.000Z",
+          "latencyMs": 610,
+          "citations": [
+            {
+              "sourceId": "src_ns_faq_refund",
+              "sourceTitle": "Annual Plan Refund Policy"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_6",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4702",
+      "pageUrl": "https://northstarcloud.io/docs",
+      "sourceChannel": "widget",
+      "status": "escalated",
+      "feedback": null,
+      "startedAt": "2026-12-07T16:22:00.000Z",
+      "updatedAt": "2026-12-07T16:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_ns_6a",
+          "role": "user",
+          "content": "We need custom VPC peering in eu-central-1 for 40M requests.",
+          "createdAt": "2026-12-07T16:22:00.000Z"
+        },
+        {
+          "id": "m_ns_6b",
+          "role": "assistant",
+          "content": "Dedicated VPC peering and custom request volumes are included on our Enterprise tier. Please contact support@northstarcloud.io so an architecture specialist can scope eu-central-1 deployment for you.",
+          "createdAt": "2026-12-07T16:22:00.000Z",
+          "latencyMs": 810,
+          "citations": [
+            {
+              "sourceId": "src_ns_pricing",
+              "sourceTitle": "Pricing & Plans — Northstar Cloud",
+              "sourceUrl": "https://northstarcloud.io/pricing"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_7",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4678",
+      "pageUrl": "https://northstarcloud.io/",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "positive",
+      "startedAt": "2026-12-06T11:22:00.000Z",
+      "updatedAt": "2026-12-06T11:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_ns_7a",
+          "role": "user",
+          "content": "What is included in the Pro plan?",
+          "createdAt": "2026-12-06T11:22:00.000Z"
+        },
+        {
+          "id": "m_ns_7b",
+          "role": "assistant",
+          "content": "Pro is $49/month per workspace with unlimited members, 2M monthly API requests, priority email support, and 30-day audit logs.",
+          "createdAt": "2026-12-06T11:22:00.000Z",
+          "latencyMs": 650,
+          "citations": [
+            {
+              "sourceId": "src_ns_pricing",
+              "sourceTitle": "Pricing & Plans — Northstar Cloud",
+              "sourceUrl": "https://northstarcloud.io/pricing"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_ns_8",
+      "botId": "bot_northstar",
+      "visitorLabel": "Visitor #4650",
+      "pageUrl": "https://northstarcloud.io/security",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "positive",
+      "startedAt": "2026-12-05T18:22:00.000Z",
+      "updatedAt": "2026-12-05T18:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_ns_8a",
+          "role": "user",
+          "content": "Is Northstar SOC 2 certified?",
+          "createdAt": "2026-12-05T18:22:00.000Z"
+        },
+        {
+          "id": "m_ns_8b",
+          "role": "assistant",
+          "content": "Yes, Northstar Cloud is SOC 2 Type II certified and GDPR compliant, with AES-256 encryption at rest and TLS 1.3 in transit.",
+          "createdAt": "2026-12-05T18:22:00.000Z",
+          "latencyMs": 590,
+          "citations": [
+            {
+              "sourceId": "src_ns_note_soc2",
+              "sourceTitle": "Security & SOC 2 Compliance Note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_vc_1",
+      "botId": "bot_veloce",
+      "visitorLabel": "Visitor #2190",
+      "pageUrl": "https://velocecoffee.com/shop",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "positive",
+      "startedAt": "2026-12-11T11:22:00.000Z",
+      "updatedAt": "2026-12-11T11:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_vc_1a",
+          "role": "user",
+          "content": "When do coffee orders ship?",
+          "createdAt": "2026-12-11T11:22:00.000Z"
+        },
+        {
+          "id": "m_vc_1b",
+          "role": "assistant",
+          "content": "We roast and ship Monday through Thursday—orders placed before 11:00 AM PT go out the very same day! Plus, US shipping is free on orders over $45.",
+          "createdAt": "2026-12-11T11:22:00.000Z",
+          "latencyMs": 640,
+          "citations": [
+            {
+              "sourceId": "src_vc_shipping",
+              "sourceTitle": "Roasting & Shipping Schedule",
+              "sourceUrl": "https://velocecoffee.com/shipping"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sess_vc_2",
+      "botId": "bot_veloce",
+      "visitorLabel": "Visitor #2144",
+      "pageUrl": "https://velocecoffee.com/subscriptions",
+      "sourceChannel": "widget",
+      "status": "resolved",
+      "feedback": "positive",
+      "startedAt": "2026-12-09T09:22:00.000Z",
+      "updatedAt": "2026-12-09T09:22:00.000Z",
+      "messages": [
+        {
+          "id": "m_vc_2a",
+          "role": "user",
+          "content": "Can I pause my subscription?",
+          "createdAt": "2026-12-09T09:22:00.000Z"
+        },
+        {
+          "id": "m_vc_2b",
+          "role": "assistant",
+          "content": "Absolutely! You can pause, skip a shipment, swap roasts, or cancel anytime right from your account portal with zero fees.",
+          "createdAt": "2026-12-09T09:22:00.000Z",
+          "latencyMs": 560,
+          "citations": [
+            {
+              "sourceId": "src_vc_subs",
+              "sourceTitle": "Coffee Subscriptions FAQ",
+              "sourceUrl": "https://velocecoffee.com/subscriptions"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "PageBot",
+  "description": "Build website-trained AI chatbots with a one-line JavaScript embed snippet, custom prompts, tone controls, and conversation analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
