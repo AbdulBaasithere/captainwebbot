@@ -5,6 +5,7 @@ import {
   buildManualInitSnippet,
   buildShopifyThemeSnippet,
 } from '../lib/snippet';
+import { sanitizeAccentColor } from '../lib/validation';
 import type { Chatbot, WidgetConfig } from '../lib/types';
 
 interface EmbedWidgetViewProps {
@@ -31,6 +32,10 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
   const [avoidCornerOverlap, setAvoidCornerOverlap] = useState<boolean>(
     bot.widgetConfig.avoidCornerOverlap ?? true
   );
+  const [launcherStyle, setLauncherStyle] = useState<'pill' | 'icon'>(
+    bot.widgetConfig.launcherStyle === 'pill' ? 'pill' : 'icon'
+  );
+  const [launcherLogoUrl, setLauncherLogoUrl] = useState(bot.widgetConfig.launcherLogoUrl ?? '');
   const [launcherLabel, setLauncherLabel] = useState(bot.widgetConfig.launcherLabel);
   const [greeting, setGreeting] = useState(bot.widgetConfig.greeting);
   const [placeholder, setPlaceholder] = useState(bot.widgetConfig.placeholder);
@@ -42,11 +47,19 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
     bot.widgetConfig.allowedDomains.join(', ')
   );
   const [collectFeedback, setCollectFeedback] = useState(bot.widgetConfig.collectFeedback);
+  const [enableLeadCapture, setEnableLeadCapture] = useState(
+    bot.widgetConfig.enableLeadCapture ?? true
+  );
+  const [leadPromptText, setLeadPromptText] = useState(
+    bot.widgetConfig.leadPromptText ?? 'Want our team to follow up? Leave your name and email.'
+  );
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(true);
   const [simulateCornerIcon, setSimulateCornerIcon] = useState(true);
+  const safePreviewAccent = sanitizeAccentColor(accentColor, '#DC2626');
 
   const snippet =
     snippetMode === 'oneline'
@@ -81,25 +94,35 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
     e.preventDefault();
     setSaving(true);
     setSavedNotice(false);
+    setSaveError(null);
     try {
       const domains = allowedDomainsText
         .split(',')
         .map((d) => d.trim())
         .filter(Boolean);
+      const validAccent = sanitizeAccentColor(accentColor, '#DC2626');
+      setAccentColor(validAccent);
       await onSaveWidget({
-        accentColor,
+        accentColor: validAccent,
         position,
         bottomOffset: Math.max(12, Math.min(240, Math.round(bottomOffset || 20))),
         avoidCornerOverlap,
+        launcherStyle,
+        launcherLogoUrl: launcherLogoUrl.trim(),
         launcherLabel: launcherLabel.trim() || 'Chat with us',
         greeting: greeting.trim() || 'Hi! How can I help?',
         placeholder: placeholder.trim() || 'Ask a question...',
         starterQuestions,
         allowedDomains: domains,
         collectFeedback,
+        enableLeadCapture,
+        leadPromptText:
+          leadPromptText.trim() || 'Want our team to follow up? Leave your name and email.',
       });
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3000);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to save widget settings.');
     } finally {
       setSaving(false);
     }
@@ -243,6 +266,12 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
             </button>
           </div>
 
+          {saveError && (
+            <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+              {saveError}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <span className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -335,6 +364,51 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
+              <span className="block text-xs font-medium text-slate-700 mb-1.5">
+                Launcher Style
+              </span>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setLauncherStyle('icon')}
+                  className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                    launcherStyle === 'icon'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Icon + Logo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLauncherStyle('pill')}
+                  className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                    launcherStyle === 'pill'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Text Pill
+                </button>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="widget-logo-url" className="block text-xs font-medium text-slate-700 mb-1">
+                Launcher Logo URL (optional)
+              </label>
+              <input
+                id="widget-logo-url"
+                type="text"
+                value={launcherLogoUrl}
+                onChange={(e) => setLauncherLogoUrl(e.target.value)}
+                placeholder="Defaults to CAPTAIN logo"
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
               <label htmlFor="widget-launcher-label" className="block text-xs font-medium text-slate-700 mb-1">
                 Launcher Button Label
               </label>
@@ -400,6 +474,12 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
                     type="text"
                     value={newStarter}
                     onChange={(e) => setNewStarter(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddStarter();
+                      }
+                    }}
                     placeholder="Add suggested question..."
                     className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-600"
                   />
@@ -429,9 +509,12 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
                 placeholder="example.com, docs.example.com"
                 className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-600"
               />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Enforced on live widget requests (subdomains allowed; leave blank to allow all sites).
+              </p>
             </div>
-            <div className="flex items-end">
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-2">
+            <div className="flex flex-col justify-end gap-1.5">
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1">
                 <input
                   type="checkbox"
                   checked={collectFeedback}
@@ -440,8 +523,32 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
                 />
                 <span>Collect visitor helpfulness ratings</span>
               </label>
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-1">
+                <input
+                  type="checkbox"
+                  checked={enableLeadCapture}
+                  onChange={(e) => setEnableLeadCapture(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-red-600"
+                />
+                <span>Enable lead capture / human handoff form</span>
+              </label>
             </div>
           </div>
+
+          {enableLeadCapture && (
+            <div>
+              <label htmlFor="widget-lead-prompt" className="block text-xs font-medium text-slate-700 mb-1">
+                Human Handoff Follow-Up Prompt
+              </label>
+              <input
+                id="widget-lead-prompt"
+                type="text"
+                value={leadPromptText}
+                onChange={(e) => setLeadPromptText(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-600"
+              />
+            </div>
+          )}
         </form>
 
         {/* Interactive Host Website Widget Preview */}
@@ -487,7 +594,7 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
               <div className="w-80 max-w-full bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden">
                 <div
                   className="px-4 py-3 text-white flex items-center justify-between"
-                  style={{ backgroundColor: accentColor }}
+                  style={{ backgroundColor: safePreviewAccent }}
                 >
                   <span className="text-sm font-semibold">{bot.name}</span>
                   <button
@@ -516,13 +623,21 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
                     </div>
                   )}
                 </div>
+                {enableLeadCapture && (
+                  <div className="px-3 py-1.5 bg-white border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-500">Helpful? Yes / No</span>
+                    <span className="font-semibold" style={{ color: safePreviewAccent }}>
+                      Talk to human
+                    </span>
+                  </div>
+                )}
                 <div className="p-2.5 bg-white border-t border-slate-200 flex gap-2">
                   <div className="flex-1 px-2.5 py-1.5 text-xs text-slate-400 border border-slate-200 rounded-md truncate">
                     {placeholder}
                   </div>
                   <span
                     className="px-3 py-1.5 text-xs font-medium text-white rounded-md"
-                    style={{ backgroundColor: accentColor }}
+                    style={{ backgroundColor: safePreviewAccent }}
                   >
                     Send
                   </span>
@@ -530,15 +645,36 @@ export function EmbedWidgetView({ bot, onSaveWidget }: EmbedWidgetViewProps) {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setPreviewOpen((v) => !v)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium text-white shadow-md transition-transform hover:-translate-y-0.5"
-              style={{ backgroundColor: accentColor }}
-            >
-              <MessageCircle className="w-4 h-4" aria-hidden="true" />
-              <span>{previewOpen ? 'Close' : launcherLabel}</span>
-            </button>
+            {launcherStyle === 'icon' ? (
+              <button
+                type="button"
+                onClick={() => setPreviewOpen((v) => !v)}
+                aria-label={previewOpen ? 'Close chat preview' : launcherLabel}
+                className="w-14 h-14 p-1.5 rounded-full bg-white shadow-md border-2 flex items-center justify-center transition-transform hover:-translate-y-0.5"
+                style={{ borderColor: safePreviewAccent }}
+              >
+                {previewOpen ? (
+                  <X className="w-5 h-5" style={{ color: safePreviewAccent }} aria-hidden="true" />
+                ) : (
+                  <img
+                    src={launcherLogoUrl.trim() || '/assets/aistudio/web-logo_d6af1701.png'}
+                    alt="Widget brand icon"
+                    className="w-full h-full object-contain rounded"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setPreviewOpen((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium text-white shadow-md transition-transform hover:-translate-y-0.5"
+                style={{ backgroundColor: safePreviewAccent }}
+              >
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <span>{previewOpen ? 'Close' : launcherLabel}</span>
+              </button>
+            )}
 
             {simulateCornerIcon && (
               <div

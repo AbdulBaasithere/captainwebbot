@@ -3,6 +3,8 @@ import {
   formatSupabaseStoreError,
   mapChatbotRow,
   mapChatbotToRow,
+  mapLeadRow,
+  mapLeadToRow,
   mapMessageToRow,
   mapSessionRow,
   mapSessionToRow,
@@ -12,8 +14,15 @@ import {
   type ChatMessageRow,
   type ChatSessionRow,
   type KnowledgeSourceRow,
+  type LeadRow,
 } from '../src/lib/supabaseMappers';
-import type { Chatbot, ChatSession, KnowledgeSource } from '../src/lib/types';
+import type {
+  Chatbot,
+  ChatSession,
+  KnowledgeSource,
+  LeadRecord,
+  LeadStatus,
+} from '../src/lib/types';
 import { chunkText, countWords } from '../src/lib/knowledge';
 import { getSupabaseAdmin, getSupabaseClientForUser } from './supabase';
 
@@ -349,6 +358,82 @@ export const store = {
     return session;
   },
 
+  async getLeads(botId: string, accessToken?: string): Promise<LeadRecord[]> {
+    const db = getSupabaseClientForUser(accessToken);
+    const { data, error } = await db
+      .from('leads')
+      .select('*')
+      .eq('bot_id', botId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      const msg = String(error.message || '');
+      if (error.code === '42P01' || error.code === 'PGRST205' || /does not exist|could not find the table/i.test(msg)) {
+        return [];
+      }
+      throw toSanitizedError('loading captured leads', error);
+    }
+    return ((data ?? []) as LeadRow[]).map(mapLeadRow);
+  },
+
+  async createLead(lead: LeadRecord, accessToken?: string): Promise<LeadRecord> {
+    const db = getSupabaseClientForUser(accessToken);
+    const row = mapLeadToRow(lead);
+    const { data, error } = await db
+      .from('leads')
+      .insert(row)
+      .select('*')
+      .single();
+
+    if (error) {
+      throw toSanitizedError('saving lead', error);
+    }
+    return mapLeadRow(data as LeadRow);
+  },
+
+  async updateLeadStatus(
+    botId: string,
+    leadId: string,
+    status: LeadStatus,
+    accessToken?: string
+  ): Promise<LeadRecord | undefined> {
+    const db = getSupabaseClientForUser(accessToken);
+    const { data, error } = await db
+      .from('leads')
+      .update({
+        status,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', leadId)
+      .eq('bot_id', botId)
+      .select('*')
+      .maybeSingle();
+
+    if (error) {
+      throw toSanitizedError('updating lead status', error);
+    }
+    return data ? mapLeadRow(data as LeadRow) : undefined;
+  },
+
+  async deleteLead(
+    botId: string,
+    leadId: string,
+    accessToken?: string
+  ): Promise<boolean> {
+    const db = getSupabaseClientForUser(accessToken);
+    const { data, error } = await db
+      .from('leads')
+      .delete()
+      .eq('id', leadId)
+      .eq('bot_id', botId)
+      .select('id');
+
+    if (error) {
+      throw toSanitizedError('deleting lead', error);
+    }
+    return Array.isArray(data) && data.length > 0;
+  },
+
   async createSampleBotForOwner(ownerId: string, accessToken?: string): Promise<Chatbot> {
     const now = new Date();
     const iso = now.toISOString();
@@ -379,6 +464,8 @@ export const store = {
         position: 'bottom-left',
         bottomOffset: 20,
         avoidCornerOverlap: true,
+        launcherStyle: 'icon',
+        launcherLogoUrl: '',
         launcherLabel: 'Ask Northstar',
         greeting: 'Hi there! Ask me anything about Northstar plans, SSO setup, or API limits.',
         placeholder: 'Ask a question about Northstar...',
@@ -389,6 +476,8 @@ export const store = {
         ],
         allowedDomains: ['northstarcloud.io'],
         collectFeedback: true,
+        enableLeadCapture: true,
+        leadPromptText: 'Want our team to follow up? Leave your name and email.',
       },
     };
 

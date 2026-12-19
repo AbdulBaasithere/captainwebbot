@@ -1,10 +1,13 @@
-import { clearAccessToken, getAccessToken, setAccessToken, type AuthUser } from './lib/authSession';
+import type { AuthUser } from './lib/authSession';
 import type {
   AnalyticsSummary,
   Chatbot,
   ChatCitation,
   ChatSession,
   KnowledgeSource,
+  LeadRecord,
+  LeadStatus,
+  ProductSuggestion,
   PromptConfig,
   SessionStatus,
   SourceType,
@@ -22,19 +25,17 @@ export interface BotWorkspaceResponse {
   bot: Chatbot;
   sources: KnowledgeSource[];
   sessions: ChatSession[];
+  leads: LeadRecord[];
   analytics: AnalyticsSummary;
 }
 
-async function requestJson<T>(
-  url: string,
-  init?: RequestInit & { skipAuth?: boolean }
-): Promise<T> {
-  const token = init?.skipAuth ? null : getAccessToken();
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'X-Requested-With': 'captainai',
       ...(init?.headers ?? {}),
     },
   });
@@ -45,43 +46,39 @@ async function requestJson<T>(
   return data as T;
 }
 
+export async function fetchCurrentSession(): Promise<{ user: AuthUser | null }> {
+  try {
+    return await requestJson<{ user: AuthUser | null }>('/api/auth/session');
+  } catch {
+    return { user: null };
+  }
+}
+
 export async function signInWithEmail(
   email: string,
   password: string
 ): Promise<{ user: AuthUser }> {
-  const res = await requestJson<{ accessToken: string; user: AuthUser }>('/api/auth/signin', {
+  return requestJson<{ user: AuthUser }>('/api/auth/signin', {
     method: 'POST',
-    skipAuth: true,
     body: JSON.stringify({ email, password }),
   });
-  setAccessToken(res.accessToken);
-  return { user: res.user };
 }
 
 export async function signUpWithEmail(
   email: string,
   password: string
 ): Promise<{ user: AuthUser | null; requiresEmailConfirmation: boolean }> {
-  const res = await requestJson<{
-    accessToken: string | null;
+  return requestJson<{
     user: AuthUser | null;
     requiresEmailConfirmation: boolean;
   }>('/api/auth/signup', {
     method: 'POST',
-    skipAuth: true,
     body: JSON.stringify({ email, password }),
   });
-  if (res.accessToken) {
-    setAccessToken(res.accessToken);
-  }
-  return {
-    user: res.user,
-    requiresEmailConfirmation: res.requiresEmailConfirmation,
-  };
 }
 
-export function signOutSession(): void {
-  clearAccessToken();
+export async function signOutSession(): Promise<void> {
+  await requestJson<{ ok: boolean }>('/api/auth/signout', { method: 'POST' }).catch(() => undefined);
 }
 
 export function fetchBots(): Promise<{ bots: BotListItem[] }> {
@@ -189,6 +186,30 @@ export function updateSessionStatus(
   );
 }
 
+export function updateLeadStatus(
+  botId: string,
+  leadId: string,
+  status: LeadStatus
+): Promise<{ lead: LeadRecord; leads: LeadRecord[] }> {
+  return requestJson(
+    `/api/bots/${encodeURIComponent(botId)}/leads/${encodeURIComponent(leadId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }
+  );
+}
+
+export function deleteLead(
+  botId: string,
+  leadId: string
+): Promise<{ ok: boolean; leads: LeadRecord[] }> {
+  return requestJson(
+    `/api/bots/${encodeURIComponent(botId)}/leads/${encodeURIComponent(leadId)}`,
+    { method: 'DELETE' }
+  );
+}
+
 export function sendChatTestMessage(
   botId: string,
   payload: {
@@ -201,6 +222,8 @@ export function sendChatTestMessage(
   sessionId: string;
   reply: string;
   citations: ChatCitation[];
+  suggestions?: ProductSuggestion[];
+  needsFollowUp?: boolean;
   latencyMs: number;
   session: ChatSession;
 }> {

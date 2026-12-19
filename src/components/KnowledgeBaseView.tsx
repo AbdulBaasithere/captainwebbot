@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
+import { toSafeHttpUrl } from '../lib/validation';
 import type { Chatbot, KnowledgeSource, SourceType } from '../lib/types';
 
 interface KnowledgeBaseViewProps {
@@ -131,7 +132,7 @@ export function KnowledgeBaseView({
               Train Automatically from Website
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Enter your website or Shopify store URL to crawl pages, index product catalogs, and prepare passages for retrieval.
+              Enter your website or Shopify store URL to auto-discover <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">sitemap.xml</code>, crawl up to 50 pages, and index product catalogs.
             </p>
           </div>
           <div className="text-xs text-slate-500 font-mono tabular-nums">
@@ -166,6 +167,8 @@ export function KnowledgeBaseView({
               <option value={1}>1 page</option>
               <option value={5}>Up to 5 pages</option>
               <option value={10}>Up to 10 pages</option>
+              <option value={25}>Up to 25 pages</option>
+              <option value={50}>Up to 50 pages</option>
             </select>
           </div>
           <button
@@ -458,16 +461,21 @@ export function KnowledgeBaseView({
                 <h3 className="text-sm font-semibold text-slate-900 mt-1">
                   {selectedSource.title}
                 </h3>
-                {selectedSource.url && (
-                  <a
-                    href={selectedSource.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-red-600 hover:underline break-all mt-1 inline-block"
-                  >
-                    {selectedSource.url}
-                  </a>
-                )}
+                {selectedSource.url &&
+                  (toSafeHttpUrl(selectedSource.url) ? (
+                    <a
+                      href={toSafeHttpUrl(selectedSource.url)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-red-600 hover:underline break-all mt-1 inline-block"
+                    >
+                      {selectedSource.url}
+                    </a>
+                  ) : (
+                    <span className="text-xs text-slate-500 break-all mt-1 inline-block">
+                      {selectedSource.url}
+                    </span>
+                  ))}
                 {selectedSource.question && (
                   <div className="mt-3 pt-3 border-t border-slate-200">
                     <div className="text-xs font-medium text-slate-500">Question</div>

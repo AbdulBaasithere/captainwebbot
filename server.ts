@@ -4,14 +4,32 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { computeAnalytics } from './src/lib/analytics';
 import { chunkText, countWords, validateCrawlUrl } from './src/lib/knowledge';
-import type { Chatbot, ChatMessage, ChatSession, KnowledgeSource, SessionStatus } from './src/lib/types';
+import { SlidingWindowRateLimiter } from './src/lib/rateLimit';
+import {
+  sanitizePromptConfigPatch,
+  sanitizeWidgetConfigPatch,
+  toSafeHttpUrl,
+} from './src/lib/validation';
+import { isWidgetOriginAllowed } from './src/lib/widgetSecurity';
+import type {
+  Chatbot,
+  ChatMessage,
+  ChatSession,
+  KnowledgeSource,
+  LeadRecord,
+  LeadStatus,
+  SessionStatus,
+} from './src/lib/types';
 import { crawlWebsite } from './server/crawler';
 import { generateBotReply } from './server/gemini';
 import { store } from './server/store';
 import {
+  clearAuthCookies,
   createEphemeralAuthClient,
   isSupabaseServerConfigured,
-  verifyRequestUser,
+  setAuthCookies,
+  verifyCookieCsrf,
+  verifyOrRefreshRequestUser,
 } from './server/supabase';
 import { buildWidgetJs } from './server/widgetScript';
 
@@ -38,12 +56,70 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function allowWidgetCors(res: express.Response): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+const authRateLimiter = new SlidingWindowRateLimiter(15, 60_000);
+const widgetChatLimiter = new SlidingWindowRateLimiter(25, 60_000);
+const widgetLeadLimiter = new SlidingWindowRateLimiter(10, 60_000);
+const widgetFeedbackLimiter = new SlidingWindowRateLimiter(20, 60_000);
+
+function getClientIp(req: express.Request): string {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  return String(ip).slice(0, 80);
+}
+
+function applyRateLimit(
+  limiter: SlidingWindowRateLimiter,
+  key: string,
+  res: express.Response
+): boolean {
+  const result = limiter.check(key);
+  if (!result.allowed) {
+    res.setHeader('Retry-After', String(result.retryAfterSeconds));
+    res.status(429).json({
+      error: `Too many requests. Please try again in ${result.retryAfterSeconds} second(s).`,
+    });
+    return false;
+  }
+  return true;
+}
+
+function allowWidgetCors(res: express.Response, origin?: string): void {
+  res.setHeader('Access-Control-Allow-Origin', origin || '*');
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Access-Control-Max-Age', '86400');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+}
+
+function checkWidgetOriginOrReject(
+  req: express.Request,
+  res: express.Response,
+  bot: Chatbot
+): boolean {
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : null;
+  const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer : null;
+  const forwardedHost =
+    typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host']
+      : req.headers.host ?? null;
+
+  const allowed = isWidgetOriginAllowed({
+    allowedDomains: bot.widgetConfig.allowedDomains,
+    originHeader,
+    refererHeader,
+    appHostHeader: forwardedHost,
+  });
+
+  if (!allowed) {
+    res.setHeader('Vary', 'Origin');
+    res.status(403).json({
+      error: 'This website domain is not listed in the widget Allowed Host Domains.',
+    });
+    return false;
+  }
+
+  allowWidgetCors(res, originHeader || '*');
+  return true;
 }
 
 async function requireAuth(
@@ -59,18 +135,18 @@ async function requireAuth(
   }
 
   try {
-    const user = await verifyRequestUser(req);
-    if (!user) {
+    const auth = await verifyOrRefreshRequestUser(req, res);
+    if (!auth) {
       res.status(401).json({ error: 'Authentication required. Please sign in.' });
       return;
     }
-    const authHeader = req.headers.authorization;
-    req.authUserId = user.id;
-    req.authUserEmail = user.email ?? undefined;
-    req.accessToken =
-      authHeader && authHeader.startsWith('Bearer ')
-        ? authHeader.slice('Bearer '.length).trim()
-        : undefined;
+    if (auth.source === 'cookie' && !verifyCookieCsrf(req)) {
+      res.status(403).json({ error: 'Cross-site request blocked.' });
+      return;
+    }
+    req.authUserId = auth.user.id;
+    req.authUserEmail = auth.user.email ?? undefined;
+    req.accessToken = auth.accessToken;
     next();
   } catch (err) {
     console.error('Auth verification error:', err);
@@ -78,7 +154,43 @@ async function requireAuth(
   }
 }
 
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'captainai-chat-agent',
+    configured: isSupabaseServerConfigured(),
+  });
+});
+
+app.get('/api/auth/session', async (req, res) => {
+  if (!isSupabaseServerConfigured()) {
+    res.json({ user: null });
+    return;
+  }
+  try {
+    const auth = await verifyOrRefreshRequestUser(req, res);
+    if (!auth) {
+      res.json({ user: null });
+      return;
+    }
+    res.json({
+      user: {
+        id: auth.user.id,
+        email: auth.user.email ?? '',
+      },
+    });
+  } catch {
+    res.json({ user: null });
+  }
+});
+
+app.post('/api/auth/signout', (_req, res) => {
+  clearAuthCookies(res);
+  res.json({ ok: true });
+});
+
 app.post('/api/auth/signin', async (req, res) => {
+  if (!applyRateLimit(authRateLimiter, `auth:${getClientIp(req)}`, res)) return;
   if (!isSupabaseServerConfigured()) {
     res.status(503).json({
       error: 'Authentication service is not configured on the backend yet.',
@@ -103,8 +215,8 @@ app.post('/api/auth/signin', async (req, res) => {
       res.status(401).json({ error: error?.message || 'Invalid email or password.' });
       return;
     }
+    setAuthCookies(res, data.session.access_token, data.session.refresh_token);
     res.json({
-      accessToken: data.session.access_token,
       user: {
         id: data.user.id,
         email: data.user.email ?? email,
@@ -117,6 +229,7 @@ app.post('/api/auth/signin', async (req, res) => {
 });
 
 app.post('/api/auth/signup', async (req, res) => {
+  if (!applyRateLimit(authRateLimiter, `auth:${getClientIp(req)}`, res)) return;
   if (!isSupabaseServerConfigured()) {
     res.status(503).json({
       error: 'Authentication service is not configured on the backend yet.',
@@ -147,14 +260,13 @@ app.post('/api/auth/signup', async (req, res) => {
     }
     if (!data.session || !data.user) {
       res.status(201).json({
-        accessToken: null,
         user: null,
         requiresEmailConfirmation: true,
       });
       return;
     }
+    setAuthCookies(res, data.session.access_token, data.session.refresh_token);
     res.status(201).json({
-      accessToken: data.session.access_token,
       user: {
         id: data.user.id,
         email: data.user.email ?? email,
@@ -167,8 +279,8 @@ app.post('/api/auth/signup', async (req, res) => {
   }
 });
 
-app.options('/api/widget/*', (_req, res) => {
-  allowWidgetCors(res);
+app.options('/api/widget/*', (req, res) => {
+  allowWidgetCors(res, typeof req.headers.origin === 'string' ? req.headers.origin : '*');
   res.status(204).end();
 });
 
@@ -331,6 +443,8 @@ app.post('/api/bots', requireAuth, async (req: AuthenticatedRequest, res) => {
       position: 'bottom-left',
       bottomOffset: 20,
       avoidCornerOverlap: true,
+      launcherStyle: 'icon',
+      launcherLogoUrl: '',
       launcherLabel: `Ask ${name.split(' ')[0]}`,
       greeting: `Hi! I am ${name}. Ask me anything about our website.`,
       placeholder: 'Ask a question...',
@@ -340,6 +454,8 @@ app.post('/api/bots', requireAuth, async (req: AuthenticatedRequest, res) => {
       ],
       allowedDomains: [new URL(urlCheck.normalizedUrl).hostname],
       collectFeedback: true,
+      enableLeadCapture: true,
+      leadPromptText: 'Want our team to follow up? Leave your name and email.',
     },
   };
 
@@ -399,9 +515,10 @@ app.get('/api/bots/:botId', requireAuth, async (req: AuthenticatedRequest, res) 
       res.status(404).json({ error: 'Chatbot not found.' });
       return;
     }
-    const [sources, sessions] = await Promise.all([
+    const [sources, sessions, leads] = await Promise.all([
       store.getSources(bot.id, token),
       store.getSessions(bot.id, token),
+      store.getLeads(bot.id, token),
     ]);
     const analytics = computeAnalytics(sessions);
 
@@ -409,6 +526,7 @@ app.get('/api/bots/:botId', requireAuth, async (req: AuthenticatedRequest, res) 
       bot,
       sources,
       sessions,
+      leads,
       analytics,
     });
   } catch (err) {
@@ -455,27 +573,10 @@ app.patch('/api/bots/:botId', requireAuth, async (req: AuthenticatedRequest, res
         websiteUrl: nextUrl,
         updatedAt: new Date().toISOString(),
         promptConfig: body.promptConfig
-          ? {
-              ...prev.promptConfig,
-              ...body.promptConfig,
-              warmth: Math.max(1, Math.min(5, Number(body.promptConfig.warmth ?? prev.promptConfig.warmth))),
-              formality: Math.max(
-                1,
-                Math.min(5, Number(body.promptConfig.formality ?? prev.promptConfig.formality))
-              ),
-            }
+          ? sanitizePromptConfigPatch(prev.promptConfig, body.promptConfig)
           : prev.promptConfig,
         widgetConfig: body.widgetConfig
-          ? {
-              ...prev.widgetConfig,
-              ...body.widgetConfig,
-              starterQuestions: Array.isArray(body.widgetConfig.starterQuestions)
-                ? body.widgetConfig.starterQuestions
-                    .filter((q: unknown): q is string => typeof q === 'string' && q.trim().length > 0)
-                    .map((q: string) => q.trim().slice(0, 120))
-                    .slice(0, 4)
-                : prev.widgetConfig.starterQuestions,
-            }
+          ? sanitizeWidgetConfigPatch(prev.widgetConfig, body.widgetConfig)
           : prev.widgetConfig,
       }),
       token
@@ -679,51 +780,106 @@ app.patch('/api/bots/:botId/sessions/:sessionId', requireAuth, async (req: Authe
   }
 });
 
+// Dashboard API: Update captured lead status
+app.patch('/api/bots/:botId/leads/:leadId', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const ownerId = req.authUserId!;
+    const token = req.accessToken;
+    const bot = await store.getBotForOwner(req.params.botId, ownerId, token);
+    if (!bot) {
+      res.status(404).json({ error: 'Chatbot not found.' });
+      return;
+    }
+
+    const status = req.body?.status as LeadStatus | undefined;
+    if (status !== 'new' && status !== 'contacted' && status !== 'closed') {
+      res.status(400).json({ error: 'Lead status must be new, contacted, or closed.' });
+      return;
+    }
+
+    const updated = await store.updateLeadStatus(bot.id, req.params.leadId, status, token);
+    if (!updated) {
+      res.status(404).json({ error: 'Lead not found.' });
+      return;
+    }
+    const leads = await store.getLeads(bot.id, token);
+    res.json({ lead: updated, leads });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update lead.' });
+  }
+});
+
+// Dashboard API: Delete captured lead
+app.delete('/api/bots/:botId/leads/:leadId', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const ownerId = req.authUserId!;
+    const token = req.accessToken;
+    const bot = await store.getBotForOwner(req.params.botId, ownerId, token);
+    if (!bot) {
+      res.status(404).json({ error: 'Chatbot not found.' });
+      return;
+    }
+    const deleted = await store.deleteLead(bot.id, req.params.leadId, token);
+    if (!deleted) {
+      res.status(404).json({ error: 'Lead not found.' });
+      return;
+    }
+    const leads = await store.getLeads(bot.id, token);
+    res.json({ ok: true, leads });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to delete lead.' });
+  }
+});
+
 // Public Widget API: Config (never exposes ownerId or private fields)
 app.get('/api/widget/:botId/config', async (req, res) => {
-  allowWidgetCors(res);
   if (!isSupabaseServerConfigured()) {
+    allowWidgetCors(res);
     res.status(503).json({ error: 'Supabase is not configured on the server.' });
     return;
   }
   try {
     const bot = await store.getPublicBot(req.params.botId);
     if (!bot) {
+      allowWidgetCors(res);
       res.status(404).json({ error: 'Bot not found.' });
       return;
     }
+    if (!checkWidgetOriginOrReject(req, res, bot)) return;
     res.json({
       id: bot.id,
       name: bot.name,
       ...bot.widgetConfig,
     });
   } catch (err) {
+    allowWidgetCors(res);
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load bot config.' });
   }
 });
 
 // Public Widget & Simulator API: Chat
 app.post('/api/widget/:botId/chat', async (req, res) => {
-  allowWidgetCors(res);
+  const rateKey = `chat:${getClientIp(req)}:${req.params.botId}`;
+  if (!applyRateLimit(widgetChatLimiter, rateKey, res)) return;
   if (!isSupabaseServerConfigured()) {
+    allowWidgetCors(res);
     res.status(503).json({ error: 'Supabase is not configured on the server.' });
     return;
   }
 
   try {
-    const authHeader = req.headers.authorization;
-    const optionalToken =
-      authHeader && authHeader.startsWith('Bearer ')
-        ? authHeader.slice('Bearer '.length).trim()
-        : undefined;
+    const auth = await verifyOrRefreshRequestUser(req, res).catch(() => null);
+    const optionalToken = auth?.accessToken;
 
     const bot = optionalToken
       ? await store.getPublicBot(req.params.botId, optionalToken)
       : await store.getPublicBot(req.params.botId);
     if (!bot) {
+      allowWidgetCors(res);
       res.status(404).json({ error: 'Chatbot not found.' });
       return;
     }
+    if (!checkWidgetOriginOrReject(req, res, bot)) return;
 
     const messageText = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
     if (!messageText || messageText.length > 2000) {
@@ -732,11 +888,13 @@ app.post('/api/widget/:botId/chat', async (req, res) => {
     }
 
     const requestedSessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : '';
-    const pageUrl =
-      typeof req.body?.pageUrl === 'string' && req.body.pageUrl.trim()
-        ? req.body.pageUrl.trim().slice(0, 400)
-        : bot.websiteUrl;
-    const sourceChannel = req.body?.sourceChannel === 'simulator' ? 'simulator' : 'widget';
+    const pageUrl = (toSafeHttpUrl(req.body?.pageUrl) ?? bot.websiteUrl).slice(0, 400);
+    let sourceChannel: 'widget' | 'simulator' = 'widget';
+    if (req.body?.sourceChannel === 'simulator' && auth?.user) {
+      if (!bot.ownerId || auth.user.id === bot.ownerId) {
+        sourceChannel = 'simulator';
+      }
+    }
 
     let session = requestedSessionId
       ? await store.getSession(bot.id, requestedSessionId, optionalToken)
@@ -781,6 +939,7 @@ app.post('/api/widget/:botId/chat', async (req, res) => {
       createdAt: new Date().toISOString(),
       latencyMs: result.latencyMs,
       citations: result.citations,
+      suggestions: result.suggestions,
     };
 
     const lowerReply = result.reply.toLowerCase();
@@ -803,6 +962,8 @@ app.post('/api/widget/:botId/chat', async (req, res) => {
       sessionId: updatedSession.id,
       reply: result.reply,
       citations: result.citations,
+      suggestions: result.suggestions,
+      needsFollowUp: looksUnresolved,
       latencyMs: result.latencyMs,
       session: updatedSession,
     });
@@ -814,15 +975,97 @@ app.post('/api/widget/:botId/chat', async (req, res) => {
   }
 });
 
-// Public Widget API: Visitor feedback
-app.post('/api/widget/:botId/feedback', async (req, res) => {
-  allowWidgetCors(res);
+// Public Widget API: Capture visitor lead for human follow-up
+app.post('/api/widget/:botId/lead', async (req, res) => {
+  const rateKey = `lead:${getClientIp(req)}:${req.params.botId}`;
+  if (!applyRateLimit(widgetLeadLimiter, rateKey, res)) return;
   if (!isSupabaseServerConfigured()) {
+    allowWidgetCors(res);
     res.status(503).json({ error: 'Supabase is not configured on the server.' });
     return;
   }
 
   try {
+    const bot = await store.getPublicBot(req.params.botId);
+    if (!bot) {
+      allowWidgetCors(res);
+      res.status(404).json({ error: 'Chatbot not found.' });
+      return;
+    }
+    if (!checkWidgetOriginOrReject(req, res, bot)) return;
+
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 160) : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 40) : '';
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 1000) : '';
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : null;
+    const pageUrl = (toSafeHttpUrl(req.body?.pageUrl) ?? bot.websiteUrl).slice(0, 400);
+
+    if (!name || name.length < 2) {
+      res.status(400).json({ error: 'Please enter your name.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const lead: LeadRecord = {
+      id: `lead_${crypto.randomBytes(6).toString('hex')}`,
+      botId: bot.id,
+      sessionId: sessionId || null,
+      name,
+      email,
+      phone: phone || undefined,
+      note: note || undefined,
+      pageUrl,
+      status: 'new',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const saved = await store.createLead(lead);
+
+    if (sessionId) {
+      const session = await store.getSession(bot.id, sessionId).catch(() => undefined);
+      if (session) {
+        await store
+          .upsertSession({
+            ...session,
+            visitorLabel: name,
+            status: 'escalated',
+            updatedAt: now,
+          })
+          .catch(() => undefined);
+      }
+    }
+
+    res.status(201).json({ ok: true, leadId: saved.id });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to submit contact details.' });
+  }
+});
+
+// Public Widget API: Visitor feedback
+app.post('/api/widget/:botId/feedback', async (req, res) => {
+  const rateKey = `feedback:${getClientIp(req)}:${req.params.botId}`;
+  if (!applyRateLimit(widgetFeedbackLimiter, rateKey, res)) return;
+  if (!isSupabaseServerConfigured()) {
+    allowWidgetCors(res);
+    res.status(503).json({ error: 'Supabase is not configured on the server.' });
+    return;
+  }
+
+  try {
+    const bot = await store.getPublicBot(req.params.botId);
+    if (!bot) {
+      allowWidgetCors(res);
+      res.status(404).json({ error: 'Chatbot not found.' });
+      return;
+    }
+    if (!checkWidgetOriginOrReject(req, res, bot)) return;
+
     const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : '';
     const rating = req.body?.rating;
     if (rating !== 'positive' && rating !== 'negative') {
@@ -864,6 +1107,27 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      if (
+        err &&
+        typeof err === 'object' &&
+        'type' in err &&
+        (err as { type?: unknown }).type === 'entity.parse.failed'
+      ) {
+        res.status(400).json({ error: 'Invalid JSON request body.' });
+        return;
+      }
+      console.error('Unhandled server error:', err);
+      res.status(500).json({ error: 'An unexpected server error occurred.' });
+    }
+  );
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`captainAI Chat Agent server listening on http://localhost:${PORT}`);

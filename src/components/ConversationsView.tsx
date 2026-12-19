@@ -9,6 +9,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { filterSessions } from '../lib/analytics';
+import { toSafeHttpUrl } from '../lib/validation';
 import type { ChatSession, SessionStatus } from '../lib/types';
 
 interface ConversationsViewProps {
@@ -191,15 +192,19 @@ export function ConversationsView({
                         : 'Embedded Widget'}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <a
-                      href={activeSession.pageUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-red-600 hover:underline break-all"
-                    >
-                      {activeSession.pageUrl}
-                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
+                    {toSafeHttpUrl(activeSession.pageUrl) ? (
+                      <a
+                        href={toSafeHttpUrl(activeSession.pageUrl)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-red-600 hover:underline break-all"
+                      >
+                        {activeSession.pageUrl}
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <span className="break-all">{activeSession.pageUrl}</span>
+                    )}
                   </div>
                 </div>
 

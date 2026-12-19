@@ -11,6 +11,7 @@ import {
   Trash2,
   Compass,
   LogOut,
+  UserPlus,
 } from 'lucide-react';
 import {
   addKnowledgeSource,
@@ -19,38 +20,50 @@ import {
   createSampleBot,
   deleteBot,
   deleteKnowledgeSource,
+  deleteLead,
   fetchBots,
   fetchBotWorkspace,
+  fetchCurrentSession,
   signOutSession,
   updateBot,
+  updateLeadStatus,
   updateSessionStatus,
   type BotListItem,
   type BotWorkspaceResponse,
 } from './api';
 import type { AuthUser } from './lib/authSession';
-import type { PromptConfig, SessionStatus, SourceType, WidgetConfig } from './lib/types';
+import type {
+  LeadStatus,
+  PromptConfig,
+  SessionStatus,
+  SourceType,
+  WidgetConfig,
+} from './lib/types';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
 import { PromptStudioView } from './components/PromptStudioView';
 import { ConversationsView } from './components/ConversationsView';
+import { LeadsView } from './components/LeadsView';
 import { EmbedWidgetView } from './components/EmbedWidgetView';
 import { GuideView } from './components/GuideView';
 import { NewBotModal } from './components/NewBotModal';
 
-type WorkspaceTab = 'overview' | 'knowledge' | 'prompt' | 'conversations' | 'embed' | 'guide';
+type WorkspaceTab = 'overview' | 'knowledge' | 'prompt' | 'conversations' | 'leads' | 'embed' | 'guide';
 
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof BarChart3 }> = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
   { id: 'knowledge', label: 'Knowledge Base', icon: BookOpen },
   { id: 'prompt', label: 'Prompt & Tone', icon: Sliders },
   { id: 'conversations', label: 'Conversations', icon: MessageSquareText },
+  { id: 'leads', label: 'Leads', icon: UserPlus },
   { id: 'embed', label: 'Embed & Widget', icon: Code2 },
   { id: 'guide', label: 'Guide & Tutorial', icon: Compass },
 ];
 
 export default function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
 
   const [bots, setBots] = useState<BotListItem[]>([]);
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
@@ -65,6 +78,8 @@ export default function App() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
+  const [confirmDeleteBotId, setConfirmDeleteBotId] = useState<string | null>(null);
+  const [deletingBot, setDeletingBot] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   const loadWorkspace = useCallback(async (botId: string) => {
@@ -110,14 +125,30 @@ export default function App() {
   );
 
   useEffect(() => {
+    let active = true;
+    fetchCurrentSession()
+      .then(({ user }) => {
+        if (active && user) {
+          setAuthUser(user);
+        }
+      })
+      .finally(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (authUser) {
       refreshAll();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser?.id]);
 
-  function handleSignOut() {
-    signOutSession();
+  async function handleSignOut() {
+    await signOutSession();
     setAuthUser(null);
     setBots([]);
     setSelectedBotId(null);
@@ -172,10 +203,20 @@ export default function App() {
   }
 
   async function handleDeleteCurrentBot() {
-    if (!workspace) return;
-    await deleteBot(workspace.bot.id);
-    setSelectedBotId(null);
-    await refreshAll();
+    if (!workspace || deletingBot) return;
+    setDeletingBot(true);
+    setErrorMsg(null);
+    try {
+      await deleteBot(workspace.bot.id);
+      setConfirmDeleteBotId(null);
+      setSelectedBotId(null);
+      setBannerNotice(`Deleted "${workspace.bot.name}".`);
+      await refreshAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete chatbot.');
+    } finally {
+      setDeletingBot(false);
+    }
   }
 
   async function handleCrawlWebsite(url: string, maxPages: number) {
@@ -202,10 +243,15 @@ export default function App() {
 
   async function handleDeleteSource(sourceId: string) {
     if (!workspace) return;
-    await deleteKnowledgeSource(workspace.bot.id, sourceId);
-    await loadWorkspace(workspace.bot.id);
-    const listRes = await fetchBots();
-    setBots(listRes.bots);
+    setErrorMsg(null);
+    try {
+      await deleteKnowledgeSource(workspace.bot.id, sourceId);
+      await loadWorkspace(workspace.bot.id);
+      const listRes = await fetchBots();
+      setBots(listRes.bots);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete knowledge source.');
+    }
   }
 
   async function handleSavePrompt(updates: {
@@ -227,19 +273,69 @@ export default function App() {
 
   async function handleUpdateSessionStatus(sessionId: string, status: SessionStatus) {
     if (!workspace) return;
-    await updateSessionStatus(workspace.bot.id, sessionId, status);
-    await loadWorkspace(workspace.bot.id);
+    setErrorMsg(null);
+    try {
+      await updateSessionStatus(workspace.bot.id, sessionId, status);
+      await loadWorkspace(workspace.bot.id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update session status.');
+    }
   }
 
   async function handlePromoteToFaq(question: string, suggestedAnswer: string) {
     if (!workspace) return;
-    await addKnowledgeSource(workspace.bot.id, {
-      type: 'faq',
-      title: question.slice(0, 80),
-      question,
-      content: suggestedAnswer || 'Add your approved answer here.',
-    });
-    await loadWorkspace(workspace.bot.id);
+    setErrorMsg(null);
+    try {
+      await addKnowledgeSource(workspace.bot.id, {
+        type: 'faq',
+        title: question.slice(0, 80),
+        question,
+        content: suggestedAnswer || 'Add your approved answer here.',
+      });
+      await loadWorkspace(workspace.bot.id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save FAQ to knowledge base.');
+    }
+  }
+
+  async function handleUpdateLeadStatus(leadId: string, status: LeadStatus) {
+    if (!workspace) return;
+    setErrorMsg(null);
+    try {
+      const { leads } = await updateLeadStatus(workspace.bot.id, leadId, status);
+      setWorkspace((prev) => (prev ? { ...prev, leads } : prev));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update lead status.');
+    }
+  }
+
+  async function handleDeleteLead(leadId: string) {
+    if (!workspace) return;
+    setErrorMsg(null);
+    try {
+      const { leads } = await deleteLead(workspace.bot.id, leadId);
+      setWorkspace((prev) => (prev ? { ...prev, leads } : prev));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete lead.');
+    }
+  }
+
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-neutral-50 flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3">
+          <img
+            src="/assets/aistudio/web-logo_d6af1701.png"
+            alt="CAPTAIN"
+            className="h-10 w-auto object-contain"
+            referrerPolicy="no-referrer"
+          />
+          <div className="h-1 w-28 bg-neutral-200 rounded-full overflow-hidden">
+            <div className="h-full w-1/2 bg-red-600 rounded-full animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!authUser) {
@@ -361,16 +457,44 @@ export default function App() {
         {/* Bottom Actions: Bot Delete & Signed-In Account */}
         <div className="border-t border-neutral-200 divide-y divide-neutral-100">
           {workspace && (
-            <div className="px-4 py-3 flex items-center justify-between gap-2 text-xs text-neutral-500">
-              <span className="truncate font-mono">{workspace.bot.id}</span>
-              <button
-                type="button"
-                onClick={handleDeleteCurrentBot}
-                aria-label={`Delete chatbot ${workspace.bot.name}`}
-                className="p-1.5 text-neutral-400 hover:text-red-600 rounded-md"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+            <div className="px-4 py-3 text-xs text-neutral-500">
+              {confirmDeleteBotId === workspace.bot.id ? (
+                <div className="space-y-2">
+                  <p className="text-neutral-700 font-medium">
+                    Delete &ldquo;{workspace.bot.name}&rdquo;?
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={deletingBot}
+                      onClick={handleDeleteCurrentBot}
+                      className="flex-1 px-2.5 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-60"
+                    >
+                      {deletingBot ? 'Deleting...' : 'Confirm'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingBot}
+                      onClick={() => setConfirmDeleteBotId(null)}
+                      className="flex-1 px-2.5 py-1.5 text-xs font-medium text-neutral-700 border border-neutral-200 rounded-md hover:bg-neutral-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-mono">{workspace.bot.id}</span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteBotId(workspace.bot.id)}
+                    aria-label={`Delete chatbot ${workspace.bot.name}`}
+                    className="p-1.5 text-neutral-400 hover:text-red-600 rounded-md"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -548,6 +672,16 @@ export default function App() {
                   initialSelectedSessionId={selectedSessionId}
                   onUpdateStatus={handleUpdateSessionStatus}
                   onPromoteToFaq={handlePromoteToFaq}
+                />
+              )}
+
+              {activeTab === 'leads' && (
+                <LeadsView
+                  key={workspace.bot.id}
+                  botName={workspace.bot.name}
+                  leads={workspace.leads ?? []}
+                  onUpdateStatus={handleUpdateLeadStatus}
+                  onDeleteLead={handleDeleteLead}
                 />
               )}
 

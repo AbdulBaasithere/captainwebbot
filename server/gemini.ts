@@ -1,6 +1,13 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import type { ChatCitation, ChatMessage, Chatbot, KnowledgeSource } from '../src/lib/types';
+import type {
+  ChatCitation,
+  ChatMessage,
+  Chatbot,
+  KnowledgeSource,
+  ProductSuggestion,
+} from '../src/lib/types';
 import { buildBotSystemPrompt, retrieveRelevantChunks } from '../src/lib/knowledge';
+import { extractProductSuggestions } from '../src/lib/widgetSecurity';
 
 function getClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -25,6 +32,7 @@ export async function generateBotReply(args: {
 }): Promise<{
   reply: string;
   citations: ChatCitation[];
+  suggestions: ProductSuggestion[];
   latencyMs: number;
 }> {
   const startedAt = Date.now();
@@ -81,9 +89,12 @@ export async function generateBotReply(args: {
     }
   }
 
+  const suggestions = extractProductSuggestions(relevantChunks, 3);
+
   return {
     reply,
     citations: Array.from(citationMap.values()),
+    suggestions,
     latencyMs: Math.max(50, Date.now() - startedAt),
   };
 }

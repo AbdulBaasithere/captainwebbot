@@ -230,6 +230,76 @@ create policy "chat_messages_delete_own"
     )
   );
 
+-- 5. Leads table (captured visitor name/email handoff requests from embedded widget)
+create table if not exists public.leads (
+  id text primary key,
+  bot_id text not null references public.chatbots(id) on delete cascade,
+  session_id text null references public.chat_sessions(id) on delete set null,
+  name text not null,
+  email text not null,
+  phone text null,
+  note text null,
+  page_url text not null,
+  status text not null default 'new' check (status in ('new', 'contacted', 'closed')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_leads_bot_created
+  on public.leads (bot_id, created_at desc);
+
+alter table public.leads enable row level security;
+
+drop policy if exists "leads_select_own" on public.leads;
+create policy "leads_select_own"
+  on public.leads for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.chatbots b
+      where b.id = bot_id and b.owner_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "leads_insert_own" on public.leads;
+create policy "leads_insert_own"
+  on public.leads for insert
+  to authenticated
+  with check (
+    exists (
+      select 1 from public.chatbots b
+      where b.id = bot_id and b.owner_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "leads_update_own" on public.leads;
+create policy "leads_update_own"
+  on public.leads for update
+  to authenticated
+  using (
+    exists (
+      select 1 from public.chatbots b
+      where b.id = bot_id and b.owner_id = (select auth.uid())
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.chatbots b
+      where b.id = bot_id and b.owner_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "leads_delete_own" on public.leads;
+create policy "leads_delete_own"
+  on public.leads for delete
+  to authenticated
+  using (
+    exists (
+      select 1 from public.chatbots b
+      where b.id = bot_id and b.owner_id = (select auth.uid())
+    )
+  );
+
 -- Explicit PostgreSQL role permissions (fixes "permission denied for table chatbots" errors)
 grant usage on schema public to anon, authenticated, service_role;
 
@@ -237,11 +307,13 @@ grant all on table public.chatbots to service_role;
 grant all on table public.knowledge_sources to service_role;
 grant all on table public.chat_sessions to service_role;
 grant all on table public.chat_messages to service_role;
+grant all on table public.leads to service_role;
 
 grant select, insert, update, delete on table public.chatbots to authenticated;
 grant select, insert, update, delete on table public.knowledge_sources to authenticated;
 grant select, insert, update, delete on table public.chat_sessions to authenticated;
 grant select, insert, update, delete on table public.chat_messages to authenticated;
+grant select, insert, update, delete on table public.leads to authenticated;
 
 notify pgrst, 'reload schema';
 

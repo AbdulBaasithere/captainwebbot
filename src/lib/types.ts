@@ -13,6 +13,8 @@ export type SourceStatus = 'trained' | 'crawling' | 'error';
 
 export type SessionStatus = 'resolved' | 'needs_review' | 'escalated';
 
+export type LeadStatus = 'new' | 'contacted' | 'closed';
+
 export type FeedbackRating = 'positive' | 'negative' | null;
 
 export interface KnowledgeChunk {
@@ -55,12 +57,16 @@ export interface WidgetConfig {
   position: 'bottom-right' | 'bottom-left';
   bottomOffset?: number;
   avoidCornerOverlap?: boolean;
+  launcherStyle?: 'pill' | 'icon';
+  launcherLogoUrl?: string;
   launcherLabel: string;
   greeting: string;
   placeholder: string;
   starterQuestions: string[];
   allowedDomains: string[];
   collectFeedback: boolean;
+  enableLeadCapture?: boolean;
+  leadPromptText?: string;
 }
 
 export interface Chatbot {
@@ -82,6 +88,26 @@ export interface ChatCitation {
   sourceUrl?: string;
 }
 
+export interface ProductSuggestion {
+  title: string;
+  url: string;
+  price?: string;
+}
+
+export interface LeadRecord {
+  id: string;
+  botId: string;
+  sessionId?: string | null;
+  name: string;
+  email: string;
+  phone?: string;
+  note?: string;
+  pageUrl: string;
+  status: LeadStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -89,6 +115,7 @@ export interface ChatMessage {
   createdAt: string;
   latencyMs?: number;
   citations?: ChatCitation[];
+  suggestions?: ProductSuggestion[];
 }
 
 export interface ChatSession {

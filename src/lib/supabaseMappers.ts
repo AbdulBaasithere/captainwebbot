@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   ChatSession,
   KnowledgeSource,
+  LeadRecord,
   PromptConfig,
   WidgetConfig,
 } from './types';
@@ -58,6 +59,20 @@ export interface ChatMessageRow {
   latency_ms: number | null;
   citations: ChatCitation[] | null;
   created_at: string;
+}
+
+export interface LeadRow {
+  id: string;
+  bot_id: string;
+  session_id: string | null;
+  name: string;
+  email: string;
+  phone: string | null;
+  note: string | null;
+  page_url: string;
+  status: LeadRecord['status'];
+  created_at: string;
+  updated_at: string;
 }
 
 export function isValidSupabaseUrl(value: string | undefined | null): value is string {
@@ -180,6 +195,8 @@ export function buildDefaultWidgetConfig(
       ? Math.max(12, Math.min(240, Math.round(Number(partial?.bottomOffset))))
       : 20,
     avoidCornerOverlap: partial?.avoidCornerOverlap ?? true,
+    launcherStyle: partial?.launcherStyle === 'pill' ? 'pill' : 'icon',
+    launcherLogoUrl: partial?.launcherLogoUrl ?? '',
     launcherLabel: partial?.launcherLabel ?? `Ask ${botName.split(' ')[0] || 'Bot'}`,
     greeting: partial?.greeting ?? `Hi! I am ${botName}. Ask me anything about our website.`,
     placeholder: partial?.placeholder ?? 'Ask a question...',
@@ -192,6 +209,9 @@ export function buildDefaultWidgetConfig(
         ? [hostname]
         : [],
     collectFeedback: partial?.collectFeedback ?? true,
+    enableLeadCapture: partial?.enableLeadCapture ?? true,
+    leadPromptText:
+      partial?.leadPromptText ?? 'Want our team to follow up? Leave your name and email.',
   };
 }
 
@@ -323,5 +343,37 @@ export function mapSessionToRow(session: ChatSession): ChatSessionRow {
     feedback: session.feedback,
     started_at: session.startedAt,
     updated_at: session.updatedAt,
+  };
+}
+
+export function mapLeadRow(row: LeadRow): LeadRecord {
+  return {
+    id: row.id,
+    botId: row.bot_id,
+    sessionId: row.session_id ?? null,
+    name: row.name,
+    email: row.email,
+    phone: row.phone ?? undefined,
+    note: row.note ?? undefined,
+    pageUrl: row.page_url,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapLeadToRow(lead: LeadRecord): LeadRow {
+  return {
+    id: lead.id,
+    bot_id: lead.botId,
+    session_id: lead.sessionId ?? null,
+    name: lead.name,
+    email: lead.email,
+    phone: lead.phone ?? null,
+    note: lead.note ?? null,
+    page_url: lead.pageUrl,
+    status: lead.status,
+    created_at: lead.createdAt,
+    updated_at: lead.updatedAt,
   };
 }

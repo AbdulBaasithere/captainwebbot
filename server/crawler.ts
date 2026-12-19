@@ -9,6 +9,7 @@ import {
   validateCrawlUrl,
 } from '../src/lib/knowledge';
 import { formatShopifyProductsCatalog, type ShopifyProductInput } from '../src/lib/shopify';
+import { extractSitemapUrls, prioritizeCrawlUrls } from '../src/lib/sitemap';
 import type { KnowledgeSource } from '../src/lib/types';
 
 function isPrivateIp(ip: string): boolean {
@@ -20,20 +21,25 @@ function isPrivateIp(ip: string): boolean {
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
     return false;
   }
   if (net.isIPv6(ip)) {
     const lower = ip.toLowerCase();
+    if (lower.startsWith('::ffff:')) {
+      const tail = lower.slice('::ffff:'.length);
+      if (net.isIPv4(tail)) {
+        return isPrivateIp(tail);
+      }
+      return true;
+    }
     return (
       lower === '::1' ||
       lower === '::' ||
       lower.startsWith('fe80:') ||
       lower.startsWith('fc') ||
       lower.startsWith('fd') ||
-      lower.startsWith('::ffff:127.') ||
-      lower.startsWith('::ffff:10.') ||
-      lower.startsWith('::ffff:192.168.') ||
-      lower.startsWith('::ffff:169.254.')
+      lower.startsWith('ff')
     );
   }
   return true;
@@ -41,16 +47,57 @@ function isPrivateIp(ip: string): boolean {
 
 async function assertPublicHost(urlStr: string): Promise<void> {
   const parsed = new URL(urlStr);
-  if (net.isIP(parsed.hostname)) {
-    if (isPrivateIp(parsed.hostname)) {
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) {
       throw new Error('Private or loopback IP addresses are not permitted.');
     }
     return;
   }
-  const records = await dns.lookup(parsed.hostname, { all: true });
+  const records = await dns.lookup(host, { all: true });
   if (!records.length || records.some((r) => isPrivateIp(r.address))) {
     throw new Error('Target domain resolved to a non-public IP address.');
   }
+}
+
+async function fetchWithSafeRedirects(
+  urlStr: string,
+  init: { timeoutMs: number; accept: string },
+  maxHops = 5
+): Promise<{ response: Response; finalUrl: string }> {
+  let current = urlStr;
+  for (let hop = 0; hop <= maxHops; hop++) {
+    const check = validateCrawlUrl(current);
+    if (!check.valid || !check.normalizedUrl) {
+      throw new Error(check.error || `Blocked disallowed redirect URL: ${current}`);
+    }
+    await assertPublicHost(check.normalizedUrl);
+
+    const response = await fetch(check.normalizedUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(init.timeoutMs),
+      headers: {
+        'User-Agent': 'CaptainAICrawler/1.0 (+https://captainai.local)',
+        Accept: init.accept,
+      },
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      if (!location) {
+        return { response, finalUrl: check.normalizedUrl };
+      }
+      if (hop === maxHops) {
+        throw new Error('Too many redirects.');
+      }
+      current = new URL(location, check.normalizedUrl).toString();
+      continue;
+    }
+
+    return { response, finalUrl: check.normalizedUrl };
+  }
+  throw new Error('Too many redirects.');
 }
 
 function extractJsonLdSnippets($: cheerio.CheerioAPI): string[] {
@@ -191,18 +238,9 @@ async function tryFetchShopifyCatalog(
 ): Promise<KnowledgeSource | null> {
   try {
     const catalogUrl = `${origin}/products.json?limit=30`;
-    const check = validateCrawlUrl(catalogUrl);
-    if (!check.valid || !check.normalizedUrl) return null;
-    await assertPublicHost(check.normalizedUrl);
-
-    const res = await fetch(check.normalizedUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(6000),
-      headers: {
-        'User-Agent': 'CaptainAICrawler/1.0 (+https://captainai.local)',
-        Accept: 'application/json',
-      },
+    const { response: res } = await fetchWithSafeRedirects(catalogUrl, {
+      timeoutMs: 6000,
+      accept: 'application/json',
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { products?: ShopifyProductInput[] };
@@ -231,6 +269,46 @@ async function tryFetchShopifyCatalog(
   }
 }
 
+async function discoverSitemapUrls(origin: string, maxUrls: number): Promise<string[]> {
+  const collected: string[] = [];
+  const seen = new Set<string>();
+  const toCheck: string[] = [`${origin}/sitemap.xml`];
+  const checked = new Set<string>();
+  let childCount = 0;
+
+  while (toCheck.length > 0 && collected.length < maxUrls && checked.size < 4) {
+    const smUrl = toCheck.shift()!;
+    if (checked.has(smUrl)) continue;
+    checked.add(smUrl);
+
+    try {
+      const { response } = await fetchWithSafeRedirects(smUrl, {
+        timeoutMs: 5000,
+        accept: 'application/xml,text/xml,text/plain;q=0.8',
+      });
+      if (!response.ok) continue;
+      const xml = (await response.text()).slice(0, 1_000_000);
+      const parsed = extractSitemapUrls(xml, origin);
+      for (const u of parsed.urls) {
+        if (!seen.has(u)) {
+          seen.add(u);
+          collected.push(u);
+        }
+      }
+      for (const child of parsed.childSitemaps) {
+        if (childCount < 3 && !checked.has(child)) {
+          childCount += 1;
+          toCheck.push(child);
+        }
+      }
+    } catch {
+      // Sitemap optional; ignore fetch errors
+    }
+  }
+
+  return prioritizeCrawlUrls(collected).slice(0, maxUrls);
+}
+
 export async function crawlWebsite(args: {
   botId: string;
   startUrl: string;
@@ -241,7 +319,10 @@ export async function crawlWebsite(args: {
     throw new Error(validation.error || 'Invalid URL.');
   }
 
-  const maxPages = Math.max(1, Math.min(args.maxPages ?? 5, 12));
+  const maxPages = Math.max(1, Math.min(args.maxPages ?? 5, 50));
+  const startedAt = Date.now();
+  const maxDurationMs = 45_000;
+  const origin = new URL(validation.normalizedUrl).origin;
   const queue: string[] = [validation.normalizedUrl];
   const visited = new Set<string>();
   const sources: KnowledgeSource[] = [];
@@ -250,34 +331,33 @@ export async function crawlWebsite(args: {
 
   await assertPublicHost(validation.normalizedUrl);
 
+  // Discover pages from sitemap.xml first when crawling multiple pages
+  if (maxPages > 1) {
+    const sitemapUrls = await discoverSitemapUrls(origin, maxPages * 2);
+    for (const u of sitemapUrls) {
+      if (u !== validation.normalizedUrl && !queue.includes(u)) {
+        queue.push(u);
+      }
+    }
+  }
+
   while (queue.length > 0 && sources.length < maxPages) {
+    if (Date.now() - startedAt > maxDurationMs) {
+      warnings.push(`Crawl stopped at ${sources.length} page(s) to stay within the 45-second timeout.`);
+      break;
+    }
     const currentUrl = queue.shift()!;
     if (visited.has(currentUrl)) continue;
     visited.add(currentUrl);
 
     try {
-      const check = validateCrawlUrl(currentUrl);
-      if (!check.valid || !check.normalizedUrl) continue;
-      await assertPublicHost(check.normalizedUrl);
-
-      const response = await fetch(check.normalizedUrl, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(8000),
-        headers: {
-          'User-Agent': 'CaptainAICrawler/1.0 (+https://captainai.local)',
-          Accept: 'text/html,application/xhtml+xml',
-        },
+      const { response, finalUrl } = await fetchWithSafeRedirects(currentUrl, {
+        timeoutMs: 8000,
+        accept: 'text/html,application/xhtml+xml',
       });
 
       if (!response.ok) {
-        warnings.push(`${check.normalizedUrl} returned HTTP ${response.status}.`);
-        continue;
-      }
-
-      const finalValidation = validateCrawlUrl(response.url);
-      if (!finalValidation.valid) {
-        warnings.push(`Blocked redirect to disallowed host: ${response.url}`);
+        warnings.push(`${finalUrl} returned HTTP ${response.status}.`);
         continue;
       }
 
@@ -287,11 +367,11 @@ export async function crawlWebsite(args: {
       }
 
       const html = (await response.text()).slice(0, 1_500_000);
-      const isShopify = isShopifyResponse(html, response.headers, response.url);
+      const isShopify = isShopifyResponse(html, response.headers, finalUrl);
 
       if (isShopify && !shopifyCatalogChecked) {
         shopifyCatalogChecked = true;
-        const origin = new URL(response.url).origin;
+        const origin = new URL(finalUrl).origin;
         const catalogSource = await tryFetchShopifyCatalog(args.botId, origin);
         if (catalogSource) {
           sources.push(catalogSource);
@@ -305,7 +385,7 @@ export async function crawlWebsite(args: {
         }
       }
 
-      const extracted = extractCleanTextAndLinks(html, response.url);
+      const extracted = extractCleanTextAndLinks(html, finalUrl);
       const wordCount = countWords(extracted.content);
 
       if (wordCount >= 10 && sources.length < maxPages) {
@@ -314,8 +394,8 @@ export async function crawlWebsite(args: {
           id: `src_${crypto.randomBytes(6).toString('hex')}`,
           botId: args.botId,
           type: 'website',
-          title: extracted.title || response.url,
-          url: response.url,
+          title: extracted.title || finalUrl,
+          url: finalUrl,
           content: extracted.content,
           wordCount,
           chunkCount: Math.max(1, chunks.length),

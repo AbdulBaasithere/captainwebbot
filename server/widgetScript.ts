@@ -31,6 +31,69 @@ export function buildWidgetJs(): string {
     return;
   }
 
+  var storageKey = 'captainai_widget_v1_' + botId;
+
+  function loadStoredState() {
+    try {
+      var raw = window.localStorage.getItem(storageKey);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveStoredState(state) {
+    try {
+      var payload = {
+        sessionId: state.sessionId,
+        feedbackSent: state.feedbackSent,
+        leadSubmitted: state.leadSubmitted,
+        messages: Array.isArray(state.messages) ? state.messages.slice(-40) : []
+      };
+      window.localStorage.setItem(storageKey, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function clearStoredState() {
+    try {
+      window.localStorage.removeItem(storageKey);
+    } catch (e) {}
+  }
+
+  function toSafeHttpUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    var trimmed = url.trim();
+    try {
+      var parsed = new URL(trimmed, origin);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+      return '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function resolveLogoUrl(rawLogo) {
+    if (rawLogo && typeof rawLogo === 'string' && rawLogo.trim()) {
+      var safe = toSafeHttpUrl(rawLogo.trim());
+      if (safe) return safe;
+    }
+    return origin + '/assets/aistudio/web-logo_d6af1701.png';
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function mountWidget() {
     if (document.getElementById('pagebot-widget-root')) return;
 
@@ -46,11 +109,19 @@ export function buildWidgetJs(): string {
     document.body.appendChild(host);
 
     var shadow = host.attachShadow({ mode: 'open' });
+    var restored = loadStoredState();
+
     var state = {
       open: false,
       loading: false,
-      sessionId: null,
-      feedbackSent: null,
+      sessionId: restored && typeof restored.sessionId === 'string' ? restored.sessionId : null,
+      feedbackSent: restored && restored.feedbackSent ? restored.feedbackSent : null,
+      leadSubmitted: Boolean(restored && restored.leadSubmitted),
+      showLeadForm: false,
+      leadPromptVisible: false,
+      leadSubmitting: false,
+      leadError: '',
+      leadDraft: { name: '', email: '', phone: '', note: '' },
       resolvedBottom: 20,
       config: {
         name: 'Support Assistant',
@@ -58,13 +129,17 @@ export function buildWidgetJs(): string {
         position: positionOverride === 'bottom-right' ? 'bottom-right' : 'bottom-left',
         bottomOffset: 20,
         avoidCornerOverlap: true,
+        launcherStyle: 'icon',
+        launcherLogoUrl: '',
         launcherLabel: 'Chat with us',
         greeting: 'Hi! How can I help you today?',
         placeholder: 'Type your message...',
         starterQuestions: [],
-        collectFeedback: true
+        collectFeedback: true,
+        enableLeadCapture: true,
+        leadPromptText: 'Want our team to follow up? Leave your name and email.'
       },
-      messages: []
+      messages: restored && Array.isArray(restored.messages) && restored.messages.length ? restored.messages : []
     };
 
     function computeCornerBottom() {
@@ -122,238 +197,437 @@ export function buildWidgetJs(): string {
       }
       var panel = shadow.querySelector('.pb-panel');
       if (panel) {
-        panel.style.maxHeight = 'calc(100vh - ' + (nextBottom + 76) + 'px)';
+        panel.style.maxHeight = 'calc(100vh - ' + (nextBottom + 84) + 'px)';
       }
-    }
-
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
     }
 
     function render() {
       var cfg = state.config;
       var isLeft = cfg.position === 'bottom-left';
       var sideCss = isLeft ? 'left: 20px;' : 'right: 20px;';
-      var accent = cfg.accentColor || '#DC2626';
+      var rawAccent = String(cfg.accentColor || '').trim();
+      var accent = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(rawAccent) ? rawAccent : '#DC2626';
+      var isIconLauncher = cfg.launcherStyle !== 'pill';
+      var logoUrl = resolveLogoUrl(cfg.launcherLogoUrl);
       var bottomPx = computeCornerBottom();
       state.resolvedBottom = bottomPx;
 
       var css = [
         ':host { all: initial; display: block !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }',
+        '* { box-sizing: border-box; }',
         '.pb-wrap { position: fixed; bottom: ' + bottomPx + 'px; ' + sideCss + ' z-index: 2147483647; display: flex; flex-direction: column; align-items: ' + (isLeft ? 'flex-start' : 'flex-end') + '; gap: 12px; transition: bottom 180ms ease; }',
-        '.pb-launcher { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px; border-radius: 9999px; border: none; background: ' + accent + '; color: #ffffff; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18); transition: transform 150ms ease, opacity 150ms ease; }',
-      '.pb-launcher:hover { transform: translateY(-1px); }',
-      '.pb-panel { width: 370px; max-width: calc(100vw - 32px); height: 520px; max-height: calc(100vh - ' + (bottomPx + 76) + 'px); background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.18); display: flex; flex-direction: column; overflow: hidden; }',
-      '.pb-header { background: ' + accent + '; color: #ffffff; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; }',
-      '.pb-title { font-size: 15px; font-weight: 600; margin: 0; }',
-      '.pb-close { background: rgba(255,255,255,0.18); border: none; color: #ffffff; width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-size: 16px; line-height: 1; }',
-      '.pb-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #f8fafc; }',
-      '.pb-msg { max-width: 85%; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }',
-      '.pb-msg-user { align-self: flex-end; background: ' + accent + '; color: #ffffff; border-bottom-right-radius: 4px; }',
-      '.pb-msg-bot { align-self: flex-start; background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }',
-      '.pb-citations { margin-top: 6px; padding-top: 6px; border-top: 1px solid #f1f5f9; font-size: 11px; color: #64748b; }',
-      '.pb-starters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; background: #f8fafc; }',
-      '.pb-starter { background: #ffffff; border: 1px solid #cbd5e1; color: #1e293b; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; text-align: left; }',
-      '.pb-starter:hover { border-color: ' + accent + '; color: ' + accent + '; }',
-      '.pb-feedback { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; background: #ffffff; border-top: 1px solid #f1f5f9; font-size: 11.5px; color: #64748b; }',
-      '.pb-fb-btns { display: flex; gap: 6px; }',
-      '.pb-fb-btn { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; color: #334155; }',
-      '.pb-fb-btn.active { border-color: ' + accent + '; color: ' + accent + '; font-weight: 600; }',
-      '.pb-form { display: flex; gap: 8px; padding: 10px 12px; background: #ffffff; border-top: 1px solid #e2e8f0; }',
-      '.pb-input { flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; font-size: 13.5px; outline: none; color: #0f172a; }',
-      '.pb-input:focus { border-color: ' + accent + '; }',
-      '.pb-send { background: ' + accent + '; color: #ffffff; border: none; border-radius: 8px; padding: 0 14px; font-size: 13px; font-weight: 600; cursor: pointer; }',
-      '.pb-send:disabled { opacity: 0.5; cursor: not-allowed; }'
-    ].join('\\n');
+        '.pb-launcher-pill { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px; border-radius: 9999px; border: none; background: ' + accent + '; color: #ffffff; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.2); transition: transform 150ms ease; }',
+        '.pb-launcher-pill:hover { transform: translateY(-1px); }',
+        '.pb-launcher-icon { position: relative; width: 56px; height: 56px; padding: 7px; border-radius: 9999px; border: 2px solid ' + accent + '; background: #ffffff; color: #0f172a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.22); transition: transform 150ms ease, box-shadow 150ms ease; }',
+        '.pb-launcher-icon:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(15, 23, 42, 0.28); }',
+        '.pb-launcher-logo { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 6px; }',
+        '.pb-launcher-x { font-size: 22px; font-weight: 600; line-height: 1; color: ' + accent + '; }',
+        '.pb-panel { width: 376px; max-width: calc(100vw - 32px); height: 540px; max-height: calc(100vh - ' + (bottomPx + 84) + 'px); background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.2); display: flex; flex-direction: column; overflow: hidden; }',
+        '.pb-header { background: ' + accent + '; color: #ffffff; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
+        '.pb-header-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }',
+        '.pb-header-logo { height: 22px; width: auto; max-width: 56px; object-fit: contain; background: #ffffff; padding: 2px 4px; border-radius: 5px; display: block; }',
+        '.pb-title { font-size: 14.5px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+        '.pb-header-actions { display: flex; align-items: center; gap: 6px; shrink: 0; }',
+        '.pb-hdr-btn { background: rgba(255,255,255,0.18); border: none; color: #ffffff; height: 28px; min-width: 28px; padding: 0 8px; border-radius: 7px; cursor: pointer; font-size: 12px; font-weight: 500; }',
+        '.pb-hdr-btn:hover { background: rgba(255,255,255,0.28); }',
+        '.pb-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #f8fafc; }',
+        '.pb-msg { max-width: 88%; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }',
+        '.pb-msg-user { align-self: flex-end; background: ' + accent + '; color: #ffffff; border-bottom-right-radius: 4px; }',
+        '.pb-msg-bot { align-self: flex-start; background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }',
+        '.pb-citations { margin-top: 8px; padding-top: 6px; border-top: 1px solid #f1f5f9; font-size: 11px; color: #64748b; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }',
+        '.pb-cite-link { color: ' + accent + '; text-decoration: none; font-weight: 500; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 6px; padding: 2px 6px; }',
+        '.pb-cite-link:hover { text-decoration: underline; }',
+        '.pb-suggestions { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }',
+        '.pb-suggestion-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; text-decoration: none; color: #0f172a; font-size: 12px; }',
+        '.pb-suggestion-card:hover { border-color: ' + accent + '; }',
+        '.pb-suggestion-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+        '.pb-suggestion-price { color: ' + accent + '; font-weight: 600; white-space: nowrap; }',
+        '.pb-starters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; background: #f8fafc; }',
+        '.pb-starter { background: #ffffff; border: 1px solid #cbd5e1; color: #1e293b; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; text-align: left; }',
+        '.pb-starter:hover { border-color: ' + accent + '; color: ' + accent + '; }',
+        '.pb-handoff-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #fef2f2; border-top: 1px solid #fecaca; font-size: 11.5px; color: #991b1b; }',
+        '.pb-handoff-btn { background: ' + accent + '; color: #ffffff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }',
+        '.pb-lead-panel { padding: 12px 14px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 8px; }',
+        '.pb-lead-title { font-size: 12.5px; font-weight: 600; color: #0f172a; display: flex; justify-content: space-between; align-items: center; }',
+        '.pb-lead-close { background: none; border: none; color: #64748b; cursor: pointer; font-size: 14px; padding: 0 4px; }',
+        '.pb-lead-input { width: 100%; border: 1px solid #cbd5e1; border-radius: 7px; padding: 7px 9px; font-size: 12.5px; color: #0f172a; background: #ffffff; }',
+        '.pb-lead-err { font-size: 11.5px; color: #b91c1c; }',
+        '.pb-lead-ok { padding: 9px 12px; background: #ecfdf5; border-top: 1px solid #a7f3d0; color: #065f46; font-size: 12px; font-weight: 500; }',
+        '.pb-feedback { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: #ffffff; border-top: 1px solid #f1f5f9; font-size: 11.5px; color: #64748b; gap: 8px; }',
+        '.pb-fb-btns { display: flex; gap: 6px; align-items: center; }',
+        '.pb-fb-btn { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; color: #334155; }',
+        '.pb-fb-btn.active { border-color: ' + accent + '; color: ' + accent + '; font-weight: 600; }',
+        '.pb-contact-link { background: none; border: none; color: ' + accent + '; font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 0; white-space: nowrap; }',
+        '.pb-contact-link:hover { text-decoration: underline; }',
+        '.pb-form { display: flex; gap: 8px; padding: 10px 12px; background: #ffffff; border-top: 1px solid #e2e8f0; }',
+        '.pb-input { flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; font-size: 13.5px; outline: none; color: #0f172a; }',
+        '.pb-input:focus { border-color: ' + accent + '; }',
+        '.pb-send { background: ' + accent + '; color: #ffffff; border: none; border-radius: 8px; padding: 0 14px; font-size: 13px; font-weight: 600; cursor: pointer; }',
+        '.pb-send:disabled { opacity: 0.5; cursor: not-allowed; }'
+      ].join('\\n');
 
-    var messagesHtml = state.messages.map(function (m) {
-      var cls = m.role === 'user' ? 'pb-msg pb-msg-user' : 'pb-msg pb-msg-bot';
-      var citesHtml = '';
-      if (m.citations && m.citations.length) {
-        citesHtml = '<div class="pb-citations">Sources: ' + m.citations.map(function (c) {
-          return escapeHtml(c.sourceTitle);
-        }).join(', ') + '</div>';
+      var messagesHtml = state.messages.map(function (m) {
+        var cls = m.role === 'user' ? 'pb-msg pb-msg-user' : 'pb-msg pb-msg-bot';
+        var citesHtml = '';
+        if (m.citations && m.citations.length) {
+          citesHtml = '<div class="pb-citations"><span>Sources:</span>' + m.citations.map(function (c) {
+            var safeUrl = toSafeHttpUrl(c.sourceUrl);
+            if (safeUrl) {
+              return '<a class="pb-cite-link" href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(c.sourceTitle) + ' ↗</a>';
+            }
+            return '<span>' + escapeHtml(c.sourceTitle) + '</span>';
+          }).join('') + '</div>';
+        }
+        var suggestionsHtml = '';
+        if (m.suggestions && m.suggestions.length) {
+          suggestionsHtml = '<div class="pb-suggestions">' + m.suggestions.map(function (s) {
+            var safeUrl = toSafeHttpUrl(s.url);
+            if (!safeUrl) return '';
+            var priceHtml = s.price ? '<span class="pb-suggestion-price">' + escapeHtml(s.price) + '</span>' : '';
+            return '<a class="pb-suggestion-card" href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer">' +
+              '<span class="pb-suggestion-title">' + escapeHtml(s.title) + '</span>' + priceHtml + '</a>';
+          }).join('') + '</div>';
+        }
+        return '<div class="' + cls + '">' + escapeHtml(m.content) + suggestionsHtml + citesHtml + '</div>';
+      }).join('');
+
+      if (state.loading) {
+        messagesHtml += '<div class="pb-msg pb-msg-bot">Thinking...</div>';
       }
-      return '<div class="' + cls + '">' + escapeHtml(m.content) + citesHtml + '</div>';
-    }).join('');
 
-    if (state.loading) {
-      messagesHtml += '<div class="pb-msg pb-msg-bot">Thinking...</div>';
-    }
+      var startersHtml = '';
+      if (state.messages.length <= 1 && cfg.starterQuestions && cfg.starterQuestions.length) {
+        startersHtml = '<div class="pb-starters">' + cfg.starterQuestions.map(function (q, idx) {
+          return '<button type="button" class="pb-starter" data-starter-idx="' + idx + '">' + escapeHtml(q) + '</button>';
+        }).join('') + '</div>';
+      }
 
-    var startersHtml = '';
-    if (state.messages.length <= 1 && cfg.starterQuestions && cfg.starterQuestions.length) {
-      startersHtml = '<div class="pb-starters">' + cfg.starterQuestions.map(function (q, idx) {
-        return '<button type="button" class="pb-starter" data-starter-idx="' + idx + '">' + escapeHtml(q) + '</button>';
-      }).join('') + '</div>';
-    }
+      var handoffBannerHtml = '';
+      if (cfg.enableLeadCapture !== false && state.leadPromptVisible && !state.showLeadForm && !state.leadSubmitted) {
+        handoffBannerHtml = '<div class="pb-handoff-banner">' +
+          '<span>' + escapeHtml(cfg.leadPromptText || 'Want our team to follow up? Leave your name and email.') + '</span>' +
+          '<button type="button" class="pb-handoff-btn" id="pb-open-lead">Leave details</button>' +
+          '</div>';
+      }
 
-    var feedbackHtml = '';
-    if (cfg.collectFeedback && state.sessionId && state.messages.length >= 2) {
-      feedbackHtml = '<div class="pb-feedback"><span>Was this helpful?</span><div class="pb-fb-btns">' +
-        '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'positive' ? 'active' : '') + '" data-fb="positive">Yes</button>' +
-        '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'negative' ? 'active' : '') + '" data-fb="negative">No</button>' +
-        '</div></div>';
-    }
+      var leadSubmittedHtml = '';
+      if (state.leadSubmitted && state.showLeadForm === false) {
+        leadSubmittedHtml = '<div class="pb-lead-ok">Thanks! Your contact details were sent to our team.</div>';
+      }
 
-    var panelHtml = state.open ? (
-      '<div class="pb-panel" role="dialog" aria-label="' + escapeHtml(cfg.name) + '">' +
-        '<div class="pb-header">' +
-          '<div class="pb-title">' + escapeHtml(cfg.name) + '</div>' +
-          '<button type="button" class="pb-close" aria-label="Close chat">×</button>' +
-        '</div>' +
-        '<div class="pb-messages" id="pb-scroll">' + messagesHtml + '</div>' +
-        startersHtml +
-        feedbackHtml +
-        '<form class="pb-form">' +
-          '<input type="text" class="pb-input" placeholder="' + escapeHtml(cfg.placeholder || 'Ask a question...') + '" />' +
-          '<button type="submit" class="pb-send" ' + (state.loading ? 'disabled' : '') + '>Send</button>' +
-        '</form>' +
-      '</div>'
-    ) : '';
+      var leadFormHtml = '';
+      if (cfg.enableLeadCapture !== false && state.showLeadForm) {
+        leadFormHtml = '<form class="pb-lead-panel" id="pb-lead-form">' +
+          '<div class="pb-lead-title"><span>Contact our team</span><button type="button" class="pb-lead-close" id="pb-close-lead" aria-label="Close contact form">×</button></div>' +
+          '<input type="text" class="pb-lead-input" id="pb-lead-name" placeholder="Your name *" value="' + escapeHtml(state.leadDraft.name) + '" required />' +
+          '<input type="email" class="pb-lead-input" id="pb-lead-email" placeholder="Your email *" value="' + escapeHtml(state.leadDraft.email) + '" required />' +
+          '<input type="tel" class="pb-lead-input" id="pb-lead-phone" placeholder="Phone (optional)" value="' + escapeHtml(state.leadDraft.phone) + '" />' +
+          '<input type="text" class="pb-lead-input" id="pb-lead-note" placeholder="How can we help?" value="' + escapeHtml(state.leadDraft.note) + '" />' +
+          (state.leadError ? '<div class="pb-lead-err">' + escapeHtml(state.leadError) + '</div>' : '') +
+          '<button type="submit" class="pb-send" style="height:34px;" ' + (state.leadSubmitting ? 'disabled' : '') + '>' +
+            (state.leadSubmitting ? 'Sending...' : 'Request follow-up') +
+          '</button>' +
+        '</form>';
+      }
 
-    shadow.innerHTML = '<style>' + css + '</style><div class="pb-wrap">' + panelHtml +
-      '<button type="button" class="pb-launcher" aria-label="' + escapeHtml(cfg.launcherLabel) + '">' +
-        '<span>' + (state.open ? 'Close' : escapeHtml(cfg.launcherLabel)) + '</span>' +
-      '</button></div>';
+      var showFeedback = cfg.collectFeedback && state.sessionId && state.messages.length >= 2;
+      var showContactBtn = cfg.enableLeadCapture !== false && !state.showLeadForm && !state.leadSubmitted;
+      var utilityBarHtml = '';
+      if (showFeedback || showContactBtn) {
+        utilityBarHtml = '<div class="pb-feedback">' +
+          (showFeedback
+            ? '<div class="pb-fb-btns"><span>Helpful?</span>' +
+              '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'positive' ? 'active' : '') + '" data-fb="positive">Yes</button>' +
+              '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'negative' ? 'active' : '') + '" data-fb="negative">No</button></div>'
+            : '<span></span>') +
+          (showContactBtn
+            ? '<button type="button" class="pb-contact-link" id="pb-toggle-lead">Talk to human</button>'
+            : '') +
+          '</div>';
+      }
 
-    var launcher = shadow.querySelector('.pb-launcher');
-    if (launcher) {
-      launcher.addEventListener('click', function () {
-        state.open = !state.open;
-        render();
-      });
-    }
+      var panelHtml = state.open ? (
+        '<div class="pb-panel" role="dialog" aria-label="' + escapeHtml(cfg.name) + '">' +
+          '<div class="pb-header">' +
+            '<div class="pb-header-brand">' +
+              '<img class="pb-header-logo" src="' + escapeHtml(logoUrl) + '" alt="Brand" />' +
+              '<div class="pb-title">' + escapeHtml(cfg.name) + '</div>' +
+            '</div>' +
+            '<div class="pb-header-actions">' +
+              '<button type="button" class="pb-hdr-btn" id="pb-reset" title="New conversation" aria-label="Start new conversation">Reset</button>' +
+              '<button type="button" class="pb-hdr-btn pb-close" aria-label="Close chat">×</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pb-messages" id="pb-scroll">' + messagesHtml + '</div>' +
+          startersHtml +
+          handoffBannerHtml +
+          leadSubmittedHtml +
+          leadFormHtml +
+          utilityBarHtml +
+          '<form class="pb-form">' +
+            '<input type="text" class="pb-input" placeholder="' + escapeHtml(cfg.placeholder || 'Ask a question...') + '" />' +
+            '<button type="submit" class="pb-send" ' + (state.loading ? 'disabled' : '') + '>Send</button>' +
+          '</form>' +
+        '</div>'
+      ) : '';
 
-    var closeBtn = shadow.querySelector('.pb-close');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', function () {
-        state.open = false;
-        render();
-      });
-    }
+      var launcherHtml = isIconLauncher
+        ? '<button type="button" class="pb-launcher-icon" aria-label="' + escapeHtml(cfg.launcherLabel || 'Open chat') + '" title="' + escapeHtml(cfg.launcherLabel || 'Chat with us') + '">' +
+            (state.open
+              ? '<span class="pb-launcher-x" aria-hidden="true">×</span>'
+              : '<img class="pb-launcher-logo" src="' + escapeHtml(logoUrl) + '" alt="' + escapeHtml(cfg.launcherLabel || 'Chat') + '" />') +
+          '</button>'
+        : '<button type="button" class="pb-launcher-pill" aria-label="' + escapeHtml(cfg.launcherLabel) + '">' +
+            '<span>' + (state.open ? 'Close' : escapeHtml(cfg.launcherLabel)) + '</span>' +
+          '</button>';
 
-    var starterBtns = shadow.querySelectorAll('.pb-starter');
-    starterBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var idx = Number(btn.getAttribute('data-starter-idx'));
-        var q = cfg.starterQuestions[idx];
-        if (q) sendMessage(q);
-      });
-    });
+      shadow.innerHTML = '<style>' + css + '</style><div class="pb-wrap">' + panelHtml + launcherHtml + '</div>';
 
-    var fbBtns = shadow.querySelectorAll('.pb-fb-btn');
-    fbBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var rating = btn.getAttribute('data-fb');
-        if (rating && state.sessionId) sendFeedback(rating);
-      });
-    });
-
-    var form = shadow.querySelector('.pb-form');
-    var input = shadow.querySelector('.pb-input');
-    if (form && input) {
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var text = input.value.trim();
-        if (!text || state.loading) return;
-        sendMessage(text);
-      });
-    }
-
-    var scroller = shadow.getElementById('pb-scroll');
-    if (scroller) {
-      scroller.scrollTop = scroller.scrollHeight;
-    }
-  }
-
-  function sendFeedback(rating) {
-    state.feedbackSent = rating;
-    render();
-    fetch(origin + '/api/widget/' + encodeURIComponent(botId) + '/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: state.sessionId, rating: rating })
-    }).catch(function () {});
-  }
-
-  function sendMessage(text) {
-    state.messages.push({ role: 'user', content: text });
-    state.loading = true;
-    render();
-
-    fetch(origin + '/api/widget/' + encodeURIComponent(botId) + '/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sessionId: state.sessionId,
-        message: text,
-        pageUrl: window.location.href,
-        sourceChannel: 'widget'
-      })
-    })
-      .then(function (res) {
-        return res.json().then(function (data) {
-          if (!res.ok) throw new Error(data.error || 'Failed to reply');
-          return data;
+      var launcher = shadow.querySelector('.pb-launcher-icon, .pb-launcher-pill');
+      if (launcher) {
+        launcher.addEventListener('click', function () {
+          state.open = !state.open;
+          render();
         });
-      })
-      .then(function (data) {
-        state.sessionId = data.sessionId;
-        state.messages.push({
-          role: 'assistant',
-          content: data.reply,
-          citations: data.citations || []
+      }
+
+      var closeBtn = shadow.querySelector('.pb-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', function () {
+          state.open = false;
+          render();
         });
-      })
-      .catch(function (err) {
-        state.messages.push({
-          role: 'assistant',
-          content: err && err.message ? err.message : 'Unable to reach assistant right now.'
+      }
+
+      var resetBtn = shadow.getElementById('pb-reset');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+          clearStoredState();
+          state.sessionId = null;
+          state.feedbackSent = null;
+          state.leadSubmitted = false;
+          state.showLeadForm = false;
+          state.leadPromptVisible = false;
+          state.leadError = '';
+          state.messages = [{ role: 'assistant', content: cfg.greeting || 'Hi! How can I help?' }];
+          saveStoredState(state);
+          render();
         });
-      })
-      .finally(function () {
-        state.loading = false;
-        render();
-      });
-  }
+      }
 
-  window.CaptainAI = {
-    open: function () { state.open = true; render(); },
-    close: function () { state.open = false; render(); },
-    toggle: function () { state.open = !state.open; render(); },
-    reposition: applyPlacementStyles
-  };
-  window.PageBot = window.CaptainAI;
-
-  var placementTimer = null;
-  function schedulePlacementRefresh() {
-    if (placementTimer) clearTimeout(placementTimer);
-    placementTimer = setTimeout(applyPlacementStyles, 120);
-  }
-
-  window.addEventListener('resize', schedulePlacementRefresh);
-  if (typeof MutationObserver !== 'undefined' && document.body) {
-    try {
-      var observer = new MutationObserver(function (mutations) {
-        for (var i = 0; i < mutations.length; i++) {
-          if (mutations[i].target !== host && !host.contains(mutations[i].target)) {
-            schedulePlacementRefresh();
-            break;
-          }
+      var openLeadBtns = [shadow.getElementById('pb-open-lead'), shadow.getElementById('pb-toggle-lead')];
+      openLeadBtns.forEach(function (btn) {
+        if (btn) {
+          btn.addEventListener('click', function () {
+            state.showLeadForm = true;
+            state.leadError = '';
+            render();
+          });
         }
       });
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
-    } catch (e) {}
-  }
-  setTimeout(applyPlacementStyles, 400);
-  setTimeout(applyPlacementStyles, 1500);
-  setTimeout(applyPlacementStyles, 3200);
+
+      var closeLeadBtn = shadow.getElementById('pb-close-lead');
+      if (closeLeadBtn) {
+        closeLeadBtn.addEventListener('click', function () {
+          state.showLeadForm = false;
+          render();
+        });
+      }
+
+      var leadForm = shadow.getElementById('pb-lead-form');
+      if (leadForm) {
+        var nameInput = shadow.getElementById('pb-lead-name');
+        var emailInput = shadow.getElementById('pb-lead-email');
+        var phoneInput = shadow.getElementById('pb-lead-phone');
+        var noteInput = shadow.getElementById('pb-lead-note');
+        if (nameInput) nameInput.addEventListener('input', function () { state.leadDraft.name = nameInput.value; });
+        if (emailInput) emailInput.addEventListener('input', function () { state.leadDraft.email = emailInput.value; });
+        if (phoneInput) phoneInput.addEventListener('input', function () { state.leadDraft.phone = phoneInput.value; });
+        if (noteInput) noteInput.addEventListener('input', function () { state.leadDraft.note = noteInput.value; });
+        leadForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          submitLead();
+        });
+      }
+
+      var starterBtns = shadow.querySelectorAll('.pb-starter');
+      starterBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var idx = Number(btn.getAttribute('data-starter-idx'));
+          var q = cfg.starterQuestions[idx];
+          if (q) sendMessage(q);
+        });
+      });
+
+      var fbBtns = shadow.querySelectorAll('.pb-fb-btn');
+      fbBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var rating = btn.getAttribute('data-fb');
+          if (rating && state.sessionId) sendFeedback(rating);
+        });
+      });
+
+      var form = shadow.querySelector('.pb-form');
+      var input = shadow.querySelector('.pb-input');
+      if (form && input) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var text = input.value.trim();
+          if (!text || state.loading) return;
+          sendMessage(text);
+        });
+      }
+
+      var scroller = shadow.getElementById('pb-scroll');
+      if (scroller) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    }
+
+    function submitLead() {
+      var name = String(state.leadDraft.name || '').trim();
+      var email = String(state.leadDraft.email || '').trim();
+      if (name.length < 2) {
+        state.leadError = 'Please enter your name.';
+        render();
+        return;
+      }
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        state.leadError = 'Please enter a valid email address.';
+        render();
+        return;
+      }
+      state.leadSubmitting = true;
+      state.leadError = '';
+      render();
+
+      fetch(origin + '/api/widget/' + encodeURIComponent(botId) + '/lead', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: state.sessionId,
+          name: name,
+          email: email,
+          phone: String(state.leadDraft.phone || '').trim(),
+          note: String(state.leadDraft.note || '').trim(),
+          pageUrl: window.location.href
+        })
+      })
+        .then(function (res) {
+          return res.json().then(function (data) {
+            if (!res.ok) throw new Error(data.error || 'Could not send contact details.');
+            return data;
+          });
+        })
+        .then(function () {
+          state.leadSubmitted = true;
+          state.showLeadForm = false;
+          state.leadPromptVisible = false;
+          state.leadDraft = { name: '', email: '', phone: '', note: '' };
+          saveStoredState(state);
+        })
+        .catch(function (err) {
+          state.leadError = err && err.message ? err.message : 'Unable to submit right now.';
+        })
+        .finally(function () {
+          state.leadSubmitting = false;
+          render();
+        });
+    }
+
+    function sendFeedback(rating) {
+      state.feedbackSent = rating;
+      if (rating === 'negative' && state.config.enableLeadCapture !== false && !state.leadSubmitted) {
+        state.leadPromptVisible = true;
+      }
+      saveStoredState(state);
+      render();
+      fetch(origin + '/api/widget/' + encodeURIComponent(botId) + '/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: state.sessionId, rating: rating })
+      }).catch(function () {});
+    }
+
+    function sendMessage(text) {
+      state.messages.push({ role: 'user', content: text });
+      state.loading = true;
+      saveStoredState(state);
+      render();
+
+      fetch(origin + '/api/widget/' + encodeURIComponent(botId) + '/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: state.sessionId,
+          message: text,
+          pageUrl: window.location.href,
+          sourceChannel: 'widget'
+        })
+      })
+        .then(function (res) {
+          return res.json().then(function (data) {
+            if (!res.ok) throw new Error(data.error || 'Failed to reply');
+            return data;
+          });
+        })
+        .then(function (data) {
+          state.sessionId = data.sessionId;
+          state.messages.push({
+            role: 'assistant',
+            content: data.reply,
+            citations: data.citations || [],
+            suggestions: data.suggestions || []
+          });
+          if (data.needsFollowUp && state.config.enableLeadCapture !== false && !state.leadSubmitted) {
+            state.leadPromptVisible = true;
+          }
+          saveStoredState(state);
+        })
+        .catch(function (err) {
+          state.messages.push({
+            role: 'assistant',
+            content: err && err.message ? err.message : 'Unable to reach assistant right now.'
+          });
+          saveStoredState(state);
+        })
+        .finally(function () {
+          state.loading = false;
+          render();
+        });
+    }
+
+    window.CaptainAI = {
+      open: function () { state.open = true; render(); },
+      close: function () { state.open = false; render(); },
+      toggle: function () { state.open = !state.open; render(); },
+      reposition: applyPlacementStyles
+    };
+    window.PageBot = window.CaptainAI;
+
+    var placementTimer = null;
+    function schedulePlacementRefresh() {
+      if (placementTimer) clearTimeout(placementTimer);
+      placementTimer = setTimeout(applyPlacementStyles, 120);
+    }
+
+    window.addEventListener('resize', schedulePlacementRefresh);
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      try {
+        var observer = new MutationObserver(function (mutations) {
+          for (var i = 0; i < mutations.length; i++) {
+            if (mutations[i].target !== host && !host.contains(mutations[i].target)) {
+              schedulePlacementRefresh();
+              break;
+            }
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+      } catch (e) {}
+    }
+    setTimeout(applyPlacementStyles, 400);
+    setTimeout(applyPlacementStyles, 1500);
+    setTimeout(applyPlacementStyles, 3200);
 
     fetch(origin + '/api/widget/' + encodeURIComponent(botId) + '/config')
       .then(function (r) { return r.ok ? r.json() : null; })
@@ -365,14 +639,17 @@ export function buildWidgetJs(): string {
             cfg.position = 'bottom-left';
           }
           state.config = cfg;
-          state.messages = [{ role: 'assistant', content: cfg.greeting || 'Hi! How can I help?' }];
-        } else {
-          state.messages = [{ role: 'assistant', content: state.config.greeting }];
+        }
+        if (!state.messages || state.messages.length === 0) {
+          state.messages = [{ role: 'assistant', content: state.config.greeting || 'Hi! How can I help?' }];
+          saveStoredState(state);
         }
         render();
       })
       .catch(function () {
-        state.messages = [{ role: 'assistant', content: state.config.greeting }];
+        if (!state.messages || state.messages.length === 0) {
+          state.messages = [{ role: 'assistant', content: state.config.greeting }];
+        }
         render();
       });
   }
