@@ -12,6 +12,7 @@ import {
   Compass,
   LogOut,
   UserPlus,
+  Settings,
 } from 'lucide-react';
 import {
   addKnowledgeSource,
@@ -46,10 +47,19 @@ import { PromptStudioView } from './components/PromptStudioView';
 import { ConversationsView } from './components/ConversationsView';
 import { LeadsView } from './components/LeadsView';
 import { EmbedWidgetView } from './components/EmbedWidgetView';
+import { SettingsView } from './components/SettingsView';
 import { GuideView } from './components/GuideView';
 import { NewBotModal } from './components/NewBotModal';
 
-type WorkspaceTab = 'overview' | 'knowledge' | 'prompt' | 'conversations' | 'leads' | 'embed' | 'guide';
+type WorkspaceTab =
+  | 'overview'
+  | 'knowledge'
+  | 'prompt'
+  | 'conversations'
+  | 'leads'
+  | 'embed'
+  | 'settings'
+  | 'guide';
 
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof BarChart3 }> = [
   { id: 'overview', label: 'Overview', icon: BarChart3 },
@@ -58,6 +68,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof BarChart3
   { id: 'conversations', label: 'Conversations', icon: MessageSquareText },
   { id: 'leads', label: 'Leads', icon: UserPlus },
   { id: 'embed', label: 'Embed & Widget', icon: Code2 },
+  { id: 'settings', label: 'Settings', icon: Settings },
   { id: 'guide', label: 'Guide & Tutorial', icon: Compass },
 ];
 
@@ -269,6 +280,14 @@ export default function App() {
     if (!workspace) return;
     await updateBot(workspace.bot.id, { widgetConfig });
     await loadWorkspace(workspace.bot.id);
+  }
+
+  async function handleSaveModelSettings(promptConfig: PromptConfig) {
+    if (!workspace) return;
+    await updateBot(workspace.bot.id, { promptConfig });
+    await loadWorkspace(workspace.bot.id);
+    const listRes = await fetchBots();
+    setBots(listRes.bots);
   }
 
   async function handleUpdateSessionStatus(sessionId: string, status: SessionStatus) {
@@ -588,6 +607,11 @@ export default function App() {
               </div>
               <div className="h-72 bg-white border border-neutral-200 rounded-xl animate-pulse" />
             </div>
+          ) : activeTab === 'settings' ? (
+            <SettingsView
+              bot={workspace?.bot ?? null}
+              onSaveModelSettings={handleSaveModelSettings}
+            />
           ) : activeTab === 'guide' ? (
             <GuideView
               bot={workspace?.bot ?? null}

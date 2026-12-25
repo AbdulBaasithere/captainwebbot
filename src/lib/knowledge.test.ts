@@ -101,3 +101,52 @@ test('buildBotSystemPrompt injects tone, custom instructions, and retrieved know
   assert.match(prompt, /support@acme\.io/);
   assert.match(prompt, /Pro plan costs \$29\/month/);
 });
+
+test('supports Arabic retrieval and Arabic-only reply instructions', () => {
+  const sources: KnowledgeSource[] = [
+    {
+      id: 's1',
+      botId: 'b1',
+      type: 'faq',
+      title: 'About',
+      content: 'Company overview and office hours.',
+      wordCount: 5,
+      chunkCount: 1,
+      status: 'trained',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    },
+    {
+      id: 's2',
+      botId: 'b1',
+      type: 'faq',
+      title: 'سياسة الشحن',
+      question: 'كم مدة التوصيل؟',
+      content: 'يتم التوصيل خلال يومين إلى أربعة أيام عمل داخل الإمارات.',
+      wordCount: 10,
+      chunkCount: 1,
+      status: 'trained',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    },
+  ];
+
+  const results = retrieveRelevantChunks('مدة التوصيل', sources, 2);
+  assert.equal(results[0].sourceId, 's2');
+
+  const prompt = buildBotSystemPrompt({
+    botName: 'مساعد كابتن',
+    websiteUrl: 'https://example.com',
+    promptConfig: {
+      tone: 'professional',
+      warmth: 3,
+      formality: 3,
+      responseLength: 'balanced',
+      customSystemPrompt: '',
+      fallbackBehavior: 'strict_handoff',
+      handoffEmail: '',
+      includeCitations: true,
+      language: 'ar',
+    },
+    relevantChunks: [],
+  });
+  assert.match(prompt, /Always respond strictly in clear, natural Arabic/);
+});

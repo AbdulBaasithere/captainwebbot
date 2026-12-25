@@ -125,6 +125,7 @@ export function buildWidgetJs(): string {
       resolvedBottom: 20,
       config: {
         name: 'Support Assistant',
+        language: 'auto',
         accentColor: '#DC2626',
         position: positionOverride === 'bottom-right' ? 'bottom-right' : 'bottom-left',
         bottomOffset: 20,
@@ -201,8 +202,81 @@ export function buildWidgetJs(): string {
       }
     }
 
+    function getCopy() {
+      var isAr = state.config && state.config.language === 'ar';
+      if (isAr) {
+        return {
+          isAr: true,
+          dir: 'rtl',
+          lang: 'ar',
+          sources: 'المصادر:',
+          thinking: 'جارٍ التفكير...',
+          leaveDetails: 'اترك بياناتك',
+          leadSaved: 'شكراً! تم إرسال بياناتك إلى فريقنا.',
+          contactTitle: 'تواصل مع فريقنا',
+          closeForm: 'إغلاق نموذج التواصل',
+          namePh: 'الاسم *',
+          emailPh: 'البريد الإلكتروني *',
+          phonePh: 'رقم الهاتف (اختياري)',
+          notePh: 'كيف يمكننا مساعدتك؟',
+          sending: 'جارٍ الإرسال...',
+          requestFollowUp: 'اطلب متابعة',
+          helpful: 'هل كان هذا مفيداً؟',
+          yes: 'نعم',
+          no: 'لا',
+          talkToHuman: 'تحدث مع فريقنا',
+          reset: 'جديد',
+          resetTitle: 'بدء محادثة جديدة',
+          closeChat: 'إغلاق المحادثة',
+          closePill: 'إغلاق',
+          send: 'إرسال',
+          defaultGreeting: 'مرحباً! كيف يمكنني مساعدتك اليوم؟',
+          defaultPlaceholder: 'اكتب سؤالك...',
+          defaultLeadPrompt: 'هل تود أن يتواصل معك فريقنا؟ اترك اسمك وبريدك الإلكتروني.',
+          errName: 'يرجى إدخال اسمك.',
+          errEmail: 'يرجى إدخال بريد إلكتروني صحيح.',
+          errLeadFail: 'تعذر إرسال البيانات الآن.',
+          errReplyFail: 'تعذر الاتصال بالمساعد الآن.'
+        };
+      }
+      return {
+        isAr: false,
+        dir: 'ltr',
+        lang: 'en',
+        sources: 'Sources:',
+        thinking: 'Thinking...',
+        leaveDetails: 'Leave details',
+        leadSaved: 'Thanks! Your contact details were sent to our team.',
+        contactTitle: 'Contact our team',
+        closeForm: 'Close contact form',
+        namePh: 'Your name *',
+        emailPh: 'Your email *',
+        phonePh: 'Phone (optional)',
+        notePh: 'How can we help?',
+        sending: 'Sending...',
+        requestFollowUp: 'Request follow-up',
+        helpful: 'Helpful?',
+        yes: 'Yes',
+        no: 'No',
+        talkToHuman: 'Talk to human',
+        reset: 'Reset',
+        resetTitle: 'Start new conversation',
+        closeChat: 'Close chat',
+        closePill: 'Close',
+        send: 'Send',
+        defaultGreeting: 'Hi! How can I help you today?',
+        defaultPlaceholder: 'Ask a question...',
+        defaultLeadPrompt: 'Want our team to follow up? Leave your name and email.',
+        errName: 'Please enter your name.',
+        errEmail: 'Please enter a valid email address.',
+        errLeadFail: 'Unable to submit right now.',
+        errReplyFail: 'Unable to reach assistant right now.'
+      };
+    }
+
     function render() {
       var cfg = state.config;
+      var t = getCopy();
       var isLeft = cfg.position === 'bottom-left';
       var sideCss = isLeft ? 'left: 20px;' : 'right: 20px;';
       var rawAccent = String(cfg.accentColor || '').trim();
@@ -213,7 +287,7 @@ export function buildWidgetJs(): string {
       state.resolvedBottom = bottomPx;
 
       var css = [
-        ':host { all: initial; display: block !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }',
+        ':host { all: initial; display: block !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, Roboto, sans-serif; }',
         '* { box-sizing: border-box; }',
         '.pb-wrap { position: fixed; bottom: ' + bottomPx + 'px; ' + sideCss + ' z-index: 2147483647; display: flex; flex-direction: column; align-items: ' + (isLeft ? 'flex-start' : 'flex-end') + '; gap: 12px; transition: bottom 180ms ease; }',
         '.pb-launcher-pill { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px; border-radius: 9999px; border: none; background: ' + accent + '; color: #ffffff; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.2); transition: transform 150ms ease; }',
@@ -232,8 +306,8 @@ export function buildWidgetJs(): string {
         '.pb-hdr-btn:hover { background: rgba(255,255,255,0.28); }',
         '.pb-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #f8fafc; }',
         '.pb-msg { max-width: 88%; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }',
-        '.pb-msg-user { align-self: flex-end; background: ' + accent + '; color: #ffffff; border-bottom-right-radius: 4px; }',
-        '.pb-msg-bot { align-self: flex-start; background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }',
+        '.pb-msg-user { align-self: flex-end; background: ' + accent + '; color: #ffffff; ' + (t.isAr ? 'border-bottom-left-radius: 4px;' : 'border-bottom-right-radius: 4px;') + ' }',
+        '.pb-msg-bot { align-self: flex-start; background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; ' + (t.isAr ? 'border-bottom-right-radius: 4px;' : 'border-bottom-left-radius: 4px;') + ' }',
         '.pb-citations { margin-top: 8px; padding-top: 6px; border-top: 1px solid #f1f5f9; font-size: 11px; color: #64748b; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }',
         '.pb-cite-link { color: ' + accent + '; text-decoration: none; font-weight: 500; border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 6px; padding: 2px 6px; }',
         '.pb-cite-link:hover { text-decoration: underline; }',
@@ -243,7 +317,7 @@ export function buildWidgetJs(): string {
         '.pb-suggestion-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
         '.pb-suggestion-price { color: ' + accent + '; font-weight: 600; white-space: nowrap; }',
         '.pb-starters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; background: #f8fafc; }',
-        '.pb-starter { background: #ffffff; border: 1px solid #cbd5e1; color: #1e293b; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; text-align: left; }',
+        '.pb-starter { background: #ffffff; border: 1px solid #cbd5e1; color: #1e293b; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; text-align: ' + (t.isAr ? 'right' : 'left') + '; }',
         '.pb-starter:hover { border-color: ' + accent + '; color: ' + accent + '; }',
         '.pb-handoff-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #fef2f2; border-top: 1px solid #fecaca; font-size: 11.5px; color: #991b1b; }',
         '.pb-handoff-btn { background: ' + accent + '; color: #ffffff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }',
@@ -270,7 +344,7 @@ export function buildWidgetJs(): string {
         var cls = m.role === 'user' ? 'pb-msg pb-msg-user' : 'pb-msg pb-msg-bot';
         var citesHtml = '';
         if (m.citations && m.citations.length) {
-          citesHtml = '<div class="pb-citations"><span>Sources:</span>' + m.citations.map(function (c) {
+          citesHtml = '<div class="pb-citations"><span>' + escapeHtml(t.sources) + '</span>' + m.citations.map(function (c) {
             var safeUrl = toSafeHttpUrl(c.sourceUrl);
             if (safeUrl) {
               return '<a class="pb-cite-link" href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(c.sourceTitle) + ' ↗</a>';
@@ -288,44 +362,61 @@ export function buildWidgetJs(): string {
               '<span class="pb-suggestion-title">' + escapeHtml(s.title) + '</span>' + priceHtml + '</a>';
           }).join('') + '</div>';
         }
-        return '<div class="' + cls + '">' + escapeHtml(m.content) + suggestionsHtml + citesHtml + '</div>';
+        return '<div class="' + cls + '" dir="auto">' + escapeHtml(m.content) + suggestionsHtml + citesHtml + '</div>';
       }).join('');
 
       if (state.loading) {
-        messagesHtml += '<div class="pb-msg pb-msg-bot">Thinking...</div>';
+        messagesHtml += '<div class="pb-msg pb-msg-bot">' + escapeHtml(t.thinking) + '</div>';
+      }
+
+      var starterList = Array.isArray(cfg.starterQuestions) ? cfg.starterQuestions.slice() : [];
+      if (t.isAr && starterList.length) {
+        starterList = starterList.map(function (q) {
+          var s = String(q || '').trim();
+          if (/^What services or products do you offer\\??$/i.test(s)) {
+            return 'ما هي المنتجات أو الخدمات التي تقدمونها؟';
+          }
+          if (/^How can I contact support\\??$/i.test(s)) {
+            return 'كيف يمكنني التواصل مع فريق الدعم؟';
+          }
+          return s;
+        });
       }
 
       var startersHtml = '';
-      if (state.messages.length <= 1 && cfg.starterQuestions && cfg.starterQuestions.length) {
-        startersHtml = '<div class="pb-starters">' + cfg.starterQuestions.map(function (q, idx) {
-          return '<button type="button" class="pb-starter" data-starter-idx="' + idx + '">' + escapeHtml(q) + '</button>';
+      if (state.messages.length <= 1 && starterList.length) {
+        startersHtml = '<div class="pb-starters">' + starterList.map(function (q, idx) {
+          return '<button type="button" class="pb-starter" dir="auto" data-starter-idx="' + idx + '">' + escapeHtml(q) + '</button>';
         }).join('') + '</div>';
       }
 
       var handoffBannerHtml = '';
       if (cfg.enableLeadCapture !== false && state.leadPromptVisible && !state.showLeadForm && !state.leadSubmitted) {
+        var promptCopy = t.isAr && /Want our team to follow up/i.test(cfg.leadPromptText || '')
+          ? t.defaultLeadPrompt
+          : (cfg.leadPromptText || t.defaultLeadPrompt);
         handoffBannerHtml = '<div class="pb-handoff-banner">' +
-          '<span>' + escapeHtml(cfg.leadPromptText || 'Want our team to follow up? Leave your name and email.') + '</span>' +
-          '<button type="button" class="pb-handoff-btn" id="pb-open-lead">Leave details</button>' +
+          '<span>' + escapeHtml(promptCopy) + '</span>' +
+          '<button type="button" class="pb-handoff-btn" id="pb-open-lead">' + escapeHtml(t.leaveDetails) + '</button>' +
           '</div>';
       }
 
       var leadSubmittedHtml = '';
       if (state.leadSubmitted && state.showLeadForm === false) {
-        leadSubmittedHtml = '<div class="pb-lead-ok">Thanks! Your contact details were sent to our team.</div>';
+        leadSubmittedHtml = '<div class="pb-lead-ok">' + escapeHtml(t.leadSaved) + '</div>';
       }
 
       var leadFormHtml = '';
       if (cfg.enableLeadCapture !== false && state.showLeadForm) {
         leadFormHtml = '<form class="pb-lead-panel" id="pb-lead-form">' +
-          '<div class="pb-lead-title"><span>Contact our team</span><button type="button" class="pb-lead-close" id="pb-close-lead" aria-label="Close contact form">×</button></div>' +
-          '<input type="text" class="pb-lead-input" id="pb-lead-name" placeholder="Your name *" value="' + escapeHtml(state.leadDraft.name) + '" required />' +
-          '<input type="email" class="pb-lead-input" id="pb-lead-email" placeholder="Your email *" value="' + escapeHtml(state.leadDraft.email) + '" required />' +
-          '<input type="tel" class="pb-lead-input" id="pb-lead-phone" placeholder="Phone (optional)" value="' + escapeHtml(state.leadDraft.phone) + '" />' +
-          '<input type="text" class="pb-lead-input" id="pb-lead-note" placeholder="How can we help?" value="' + escapeHtml(state.leadDraft.note) + '" />' +
+          '<div class="pb-lead-title"><span>' + escapeHtml(t.contactTitle) + '</span><button type="button" class="pb-lead-close" id="pb-close-lead" aria-label="' + escapeHtml(t.closeForm) + '">×</button></div>' +
+          '<input type="text" class="pb-lead-input" id="pb-lead-name" placeholder="' + escapeHtml(t.namePh) + '" value="' + escapeHtml(state.leadDraft.name) + '" required />' +
+          '<input type="email" class="pb-lead-input" id="pb-lead-email" placeholder="' + escapeHtml(t.emailPh) + '" value="' + escapeHtml(state.leadDraft.email) + '" required />' +
+          '<input type="tel" class="pb-lead-input" id="pb-lead-phone" placeholder="' + escapeHtml(t.phonePh) + '" value="' + escapeHtml(state.leadDraft.phone) + '" />' +
+          '<input type="text" class="pb-lead-input" id="pb-lead-note" placeholder="' + escapeHtml(t.notePh) + '" value="' + escapeHtml(state.leadDraft.note) + '" />' +
           (state.leadError ? '<div class="pb-lead-err">' + escapeHtml(state.leadError) + '</div>' : '') +
           '<button type="submit" class="pb-send" style="height:34px;" ' + (state.leadSubmitting ? 'disabled' : '') + '>' +
-            (state.leadSubmitting ? 'Sending...' : 'Request follow-up') +
+            escapeHtml(state.leadSubmitting ? t.sending : t.requestFollowUp) +
           '</button>' +
         '</form>';
       }
@@ -336,26 +427,30 @@ export function buildWidgetJs(): string {
       if (showFeedback || showContactBtn) {
         utilityBarHtml = '<div class="pb-feedback">' +
           (showFeedback
-            ? '<div class="pb-fb-btns"><span>Helpful?</span>' +
-              '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'positive' ? 'active' : '') + '" data-fb="positive">Yes</button>' +
-              '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'negative' ? 'active' : '') + '" data-fb="negative">No</button></div>'
+            ? '<div class="pb-fb-btns"><span>' + escapeHtml(t.helpful) + '</span>' +
+              '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'positive' ? 'active' : '') + '" data-fb="positive">' + escapeHtml(t.yes) + '</button>' +
+              '<button type="button" class="pb-fb-btn ' + (state.feedbackSent === 'negative' ? 'active' : '') + '" data-fb="negative">' + escapeHtml(t.no) + '</button></div>'
             : '<span></span>') +
           (showContactBtn
-            ? '<button type="button" class="pb-contact-link" id="pb-toggle-lead">Talk to human</button>'
+            ? '<button type="button" class="pb-contact-link" id="pb-toggle-lead">' + escapeHtml(t.talkToHuman) + '</button>'
             : '') +
           '</div>';
       }
 
+      var inputPlaceholder = t.isAr && (!cfg.placeholder || /^(Ask a question|Type your message)/i.test(cfg.placeholder))
+        ? t.defaultPlaceholder
+        : (cfg.placeholder || t.defaultPlaceholder);
+
       var panelHtml = state.open ? (
-        '<div class="pb-panel" role="dialog" aria-label="' + escapeHtml(cfg.name) + '">' +
+        '<div class="pb-panel" dir="' + t.dir + '" lang="' + t.lang + '" role="dialog" aria-label="' + escapeHtml(cfg.name) + '">' +
           '<div class="pb-header">' +
             '<div class="pb-header-brand">' +
               '<img class="pb-header-logo" src="' + escapeHtml(logoUrl) + '" alt="Brand" />' +
               '<div class="pb-title">' + escapeHtml(cfg.name) + '</div>' +
             '</div>' +
             '<div class="pb-header-actions">' +
-              '<button type="button" class="pb-hdr-btn" id="pb-reset" title="New conversation" aria-label="Start new conversation">Reset</button>' +
-              '<button type="button" class="pb-hdr-btn pb-close" aria-label="Close chat">×</button>' +
+              '<button type="button" class="pb-hdr-btn" id="pb-reset" title="' + escapeHtml(t.resetTitle) + '" aria-label="' + escapeHtml(t.resetTitle) + '">' + escapeHtml(t.reset) + '</button>' +
+              '<button type="button" class="pb-hdr-btn pb-close" aria-label="' + escapeHtml(t.closeChat) + '">×</button>' +
             '</div>' +
           '</div>' +
           '<div class="pb-messages" id="pb-scroll">' + messagesHtml + '</div>' +
@@ -365,8 +460,8 @@ export function buildWidgetJs(): string {
           leadFormHtml +
           utilityBarHtml +
           '<form class="pb-form">' +
-            '<input type="text" class="pb-input" placeholder="' + escapeHtml(cfg.placeholder || 'Ask a question...') + '" />' +
-            '<button type="submit" class="pb-send" ' + (state.loading ? 'disabled' : '') + '>Send</button>' +
+            '<input type="text" class="pb-input" placeholder="' + escapeHtml(inputPlaceholder) + '" />' +
+            '<button type="submit" class="pb-send" ' + (state.loading ? 'disabled' : '') + '>' + escapeHtml(t.send) + '</button>' +
           '</form>' +
         '</div>'
       ) : '';
@@ -377,8 +472,8 @@ export function buildWidgetJs(): string {
               ? '<span class="pb-launcher-x" aria-hidden="true">×</span>'
               : '<img class="pb-launcher-logo" src="' + escapeHtml(logoUrl) + '" alt="' + escapeHtml(cfg.launcherLabel || 'Chat') + '" />') +
           '</button>'
-        : '<button type="button" class="pb-launcher-pill" aria-label="' + escapeHtml(cfg.launcherLabel) + '">' +
-            '<span>' + (state.open ? 'Close' : escapeHtml(cfg.launcherLabel)) + '</span>' +
+        : '<button type="button" class="pb-launcher-pill" dir="' + t.dir + '" aria-label="' + escapeHtml(cfg.launcherLabel) + '">' +
+            '<span>' + escapeHtml(state.open ? t.closePill : cfg.launcherLabel) + '</span>' +
           '</button>';
 
       shadow.innerHTML = '<style>' + css + '</style><div class="pb-wrap">' + panelHtml + launcherHtml + '</div>';
@@ -409,7 +504,11 @@ export function buildWidgetJs(): string {
           state.showLeadForm = false;
           state.leadPromptVisible = false;
           state.leadError = '';
-          state.messages = [{ role: 'assistant', content: cfg.greeting || 'Hi! How can I help?' }];
+          var tReset = getCopy();
+          var resetGreeting = tReset.isAr && (!cfg.greeting || /^Hi! I am /i.test(cfg.greeting))
+            ? tReset.defaultGreeting
+            : (cfg.greeting || tReset.defaultGreeting);
+          state.messages = [{ role: 'assistant', content: resetGreeting }];
           saveStoredState(state);
           render();
         });
@@ -454,7 +553,7 @@ export function buildWidgetJs(): string {
       starterBtns.forEach(function (btn) {
         btn.addEventListener('click', function () {
           var idx = Number(btn.getAttribute('data-starter-idx'));
-          var q = cfg.starterQuestions[idx];
+          var q = starterList[idx];
           if (q) sendMessage(q);
         });
       });
@@ -487,13 +586,14 @@ export function buildWidgetJs(): string {
     function submitLead() {
       var name = String(state.leadDraft.name || '').trim();
       var email = String(state.leadDraft.email || '').trim();
+      var tLead = getCopy();
       if (name.length < 2) {
-        state.leadError = 'Please enter your name.';
+        state.leadError = tLead.errName;
         render();
         return;
       }
       if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
-        state.leadError = 'Please enter a valid email address.';
+        state.leadError = tLead.errEmail;
         render();
         return;
       }
@@ -527,7 +627,7 @@ export function buildWidgetJs(): string {
           saveStoredState(state);
         })
         .catch(function (err) {
-          state.leadError = err && err.message ? err.message : 'Unable to submit right now.';
+          state.leadError = err && err.message ? err.message : getCopy().errLeadFail;
         })
         .finally(function () {
           state.leadSubmitting = false;
@@ -587,7 +687,7 @@ export function buildWidgetJs(): string {
         .catch(function (err) {
           state.messages.push({
             role: 'assistant',
-            content: err && err.message ? err.message : 'Unable to reach assistant right now.'
+            content: err && err.message ? err.message : getCopy().errReplyFail
           });
           saveStoredState(state);
         })
@@ -641,7 +741,11 @@ export function buildWidgetJs(): string {
           state.config = cfg;
         }
         if (!state.messages || state.messages.length === 0) {
-          state.messages = [{ role: 'assistant', content: state.config.greeting || 'Hi! How can I help?' }];
+          var tInit = getCopy();
+          var initGreeting = tInit.isAr && (!state.config.greeting || /^Hi! (I am |How can)/i.test(state.config.greeting))
+            ? tInit.defaultGreeting
+            : (state.config.greeting || tInit.defaultGreeting);
+          state.messages = [{ role: 'assistant', content: initGreeting }];
           saveStoredState(state);
         }
         render();

@@ -50,6 +50,7 @@ test('sanitizePromptConfigPatch validates enums and clamps numeric fields', () =
     formality: -2,
     responseLength: 'detailed',
     includeCitations: false,
+    language: 'ar',
   });
 
   assert.equal(next.tone, 'professional');
@@ -57,6 +58,10 @@ test('sanitizePromptConfigPatch validates enums and clamps numeric fields', () =
   assert.equal(next.formality, 1);
   assert.equal(next.responseLength, 'detailed');
   assert.equal(next.includeCitations, false);
+  assert.equal(next.language, 'ar');
+
+  const fallback = sanitizePromptConfigPatch(next, { language: 'klingon' });
+  assert.equal(fallback.language, 'ar');
 });
 
 test('sanitizeWidgetConfigPatch enforces safe colors, positions, bounds, and caps', () => {

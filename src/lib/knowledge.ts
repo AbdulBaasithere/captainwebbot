@@ -204,7 +204,7 @@ export function buildChunksFromSources(sources: KnowledgeSource[]): KnowledgeChu
 export function tokenizeForSearch(text: string): string[] {
   return text
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter((token) => token.length >= 2 && !STOP_WORDS.has(token));
 }
@@ -307,8 +307,16 @@ export function buildBotSystemPrompt(args: {
     ? `Custom Instructions:\n${promptConfig.customSystemPrompt.trim()}`
     : '';
 
+  const languageGuide =
+    promptConfig.language === 'ar'
+      ? 'Language Requirement: Always respond strictly in clear, natural Arabic (العربية), even if the visitor writes in another language or the Knowledge Base sources are in English. Translate relevant details accurately while preserving brand names, product SKUs, URLs, and email addresses.'
+      : promptConfig.language === 'en'
+        ? 'Language Requirement: Always respond strictly in clear, natural English.'
+        : 'Language Requirement: Reply in the same language the visitor uses (for example, reply in Arabic if the visitor writes in Arabic, or English if they write in English).';
+
   return [
     `You are "${botName}", an AI assistant embedded on ${websiteUrl || 'the website'}.`,
+    languageGuide,
     `Tone of Voice (${promptConfig.tone}): ${TONE_DESCRIPTIONS[promptConfig.tone]}`,
     warmthGuide,
     lengthGuide,

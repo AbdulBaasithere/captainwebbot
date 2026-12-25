@@ -1,4 +1,5 @@
 import type { AuthUser } from './lib/authSession';
+import type { ProviderStatusInfo } from './lib/providers';
 import type {
   AnalyticsSummary,
   Chatbot,
@@ -44,6 +45,53 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error(data.error || `Request failed with status ${res.status}`);
   }
   return data as T;
+}
+
+export interface ServerHealthResponse {
+  ok: boolean;
+  service?: string;
+  configured: boolean;
+  aiConfigured?: boolean;
+  defaultModel?: string;
+}
+
+export async function fetchServerHealth(): Promise<ServerHealthResponse> {
+  try {
+    return await requestJson<ServerHealthResponse>('/api/health');
+  } catch {
+    return { ok: false, configured: false, aiConfigured: false };
+  }
+}
+
+export function fetchProvidersStatus(): Promise<{ providers: ProviderStatusInfo[] }> {
+  return requestJson('/api/providers/status');
+}
+
+export function resetProviderCooldowns(
+  provider?: string
+): Promise<{ ok: boolean; providers: ProviderStatusInfo[] }> {
+  return requestJson('/api/providers/reset-cooldowns', {
+    method: 'POST',
+    body: JSON.stringify(provider ? { provider } : {}),
+  });
+}
+
+export function testBotModel(
+  botId: string,
+  payload: { provider?: string; model: string; thinkingLevel?: string }
+): Promise<{
+  ok: boolean;
+  provider?: string;
+  providerLabel?: string;
+  model: string;
+  thinkingLevel?: string;
+  latencyMs: number;
+  reply: string;
+}> {
+  return requestJson(`/api/bots/${encodeURIComponent(botId)}/test-model`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchCurrentSession(): Promise<{ user: AuthUser | null }> {

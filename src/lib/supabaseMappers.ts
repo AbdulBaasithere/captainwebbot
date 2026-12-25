@@ -8,6 +8,8 @@ import type {
   PromptConfig,
   WidgetConfig,
 } from './types';
+import { resolveBotModel, resolveBotThinkingLevel } from './models';
+import { sanitizeProviderChain } from './providers';
 
 export interface ChatbotRow {
   id: string;
@@ -164,6 +166,8 @@ export function formatSupabaseStoreError(action: string, error: unknown): string
 }
 
 export function buildDefaultPromptConfig(partial?: Partial<PromptConfig> | null): PromptConfig {
+  const model = resolveBotModel(partial?.model);
+  const thinkingLevel = resolveBotThinkingLevel(model, partial?.thinkingLevel);
   return {
     tone: partial?.tone ?? 'professional',
     warmth: Number.isFinite(partial?.warmth) ? Number(partial?.warmth) : 3,
@@ -173,6 +177,11 @@ export function buildDefaultPromptConfig(partial?: Partial<PromptConfig> | null)
     fallbackBehavior: partial?.fallbackBehavior ?? 'strict_handoff',
     handoffEmail: partial?.handoffEmail ?? '',
     includeCitations: partial?.includeCitations ?? true,
+    model,
+    thinkingLevel,
+    language:
+      partial?.language === 'ar' || partial?.language === 'en' ? partial.language : 'auto',
+    providerChain: sanitizeProviderChain(partial?.providerChain, model, thinkingLevel),
   };
 }
 

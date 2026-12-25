@@ -1,3 +1,8 @@
+import type { AiModelId, AiThinkingLevel } from './models';
+import type { ProviderChainEntry } from './providers';
+
+export type { AiModelId, AiThinkingLevel, ProviderChainEntry };
+
 export type TonePreset =
   | 'professional'
   | 'friendly'
@@ -6,6 +11,8 @@ export type TonePreset =
   | 'technical';
 
 export type ResponseLength = 'concise' | 'balanced' | 'detailed';
+
+export type BotLanguage = 'auto' | 'en' | 'ar';
 
 export type SourceType = 'website' | 'faq' | 'text' | 'file';
 
@@ -50,6 +57,10 @@ export interface PromptConfig {
   fallbackBehavior: 'strict_handoff' | 'helpful_caution';
   handoffEmail: string;
   includeCitations: boolean;
+  model?: AiModelId;
+  thinkingLevel?: AiThinkingLevel;
+  language?: BotLanguage;
+  providerChain?: ProviderChainEntry[];
 }
 
 export interface WidgetConfig {

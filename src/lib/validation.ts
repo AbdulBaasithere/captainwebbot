@@ -1,4 +1,6 @@
-import type { PromptConfig, ResponseLength, TonePreset, WidgetConfig } from './types';
+import type { BotLanguage, PromptConfig, ResponseLength, TonePreset, WidgetConfig } from './types';
+import { resolveBotModel, resolveBotThinkingLevel } from './models';
+import { sanitizeProviderChain } from './providers';
 
 const VALID_TONES: ReadonlySet<TonePreset> = new Set([
   'professional',
@@ -18,6 +20,8 @@ const VALID_FALLBACKS: ReadonlySet<PromptConfig['fallbackBehavior']> = new Set([
   'strict_handoff',
   'helpful_caution',
 ]);
+
+const VALID_LANGUAGES: ReadonlySet<BotLanguage> = new Set(['auto', 'en', 'ar']);
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -99,6 +103,25 @@ export function sanitizePromptConfigPatch(
       ? patch.handoffEmail.trim().slice(0, 160)
       : prev.handoffEmail;
 
+  const model = resolveBotModel(patch.model ?? prev.model);
+  const thinkingLevel = resolveBotThinkingLevel(
+    model,
+    patch.thinkingLevel ?? prev.thinkingLevel
+  );
+
+  const language: BotLanguage =
+    typeof patch.language === 'string' && VALID_LANGUAGES.has(patch.language as BotLanguage)
+      ? (patch.language as BotLanguage)
+      : prev.language && VALID_LANGUAGES.has(prev.language)
+        ? prev.language
+        : 'auto';
+
+  const providerChain = sanitizeProviderChain(
+    patch.providerChain ?? prev.providerChain,
+    model,
+    thinkingLevel
+  );
+
   return {
     tone,
     warmth: clampNumber(patch.warmth, 1, 5, prev.warmth),
@@ -114,6 +137,10 @@ export function sanitizePromptConfigPatch(
       typeof patch.includeCitations === 'boolean'
         ? patch.includeCitations
         : prev.includeCitations,
+    model,
+    thinkingLevel,
+    language,
+    providerChain,
   };
 }
 

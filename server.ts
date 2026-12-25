@@ -20,8 +20,16 @@ import type {
   LeadStatus,
   SessionStatus,
 } from './src/lib/types';
+import { DEFAULT_AI_MODEL } from './src/lib/models';
 import { crawlWebsite } from './server/crawler';
-import { generateBotReply } from './server/gemini';
+import {
+  clearProviderCooldowns,
+  generateReplyWithFailover,
+  getProvidersStatusSnapshot,
+  hasAnyAiProviderConfigured,
+  testProviderConnection,
+} from './server/aiRouter';
+import { getProviderDefinition } from './src/lib/providers';
 import { store } from './server/store';
 import {
   clearAuthCookies,
@@ -159,7 +167,29 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     service: 'captainai-chat-agent',
     configured: isSupabaseServerConfigured(),
+    aiConfigured: hasAnyAiProviderConfigured(),
+    defaultModel: DEFAULT_AI_MODEL,
   });
+});
+
+app.get('/api/providers/status', requireAuth, (_req, res) => {
+  res.json({ providers: getProvidersStatusSnapshot() });
+});
+
+app.post('/api/providers/reset-cooldowns', requireAuth, (req: AuthenticatedRequest, res) => {
+  if (!applyRateLimit(authRateLimiter, `reset-cd:${req.authUserId}`, res)) return;
+  const rawProvider = typeof req.body?.provider === 'string' ? req.body.provider : undefined;
+  if (rawProvider) {
+    const def = getProviderDefinition(rawProvider);
+    if (!def) {
+      res.status(400).json({ error: 'Unknown provider.' });
+      return;
+    }
+    clearProviderCooldowns(def.id);
+  } else {
+    clearProviderCooldowns();
+  }
+  res.json({ ok: true, providers: getProvidersStatusSnapshot() });
 });
 
 app.get('/api/auth/session', async (req, res) => {
@@ -602,6 +632,33 @@ app.delete('/api/bots/:botId', requireAuth, async (req: AuthenticatedRequest, re
   }
 });
 
+// Dashboard API: Live check any selected AI provider & model using backend Secrets
+app.post('/api/bots/:botId/test-model', requireAuth, async (req: AuthenticatedRequest, res) => {
+  if (!applyRateLimit(authRateLimiter, `test-model:${req.authUserId}`, res)) return;
+  try {
+    const bot = await store.getBotForOwner(req.params.botId, req.authUserId!, req.accessToken);
+    if (!bot) {
+      res.status(404).json({ error: 'Chatbot not found.' });
+      return;
+    }
+    const provider =
+      typeof req.body?.provider === 'string' ? req.body.provider : 'gemini';
+    const model =
+      typeof req.body?.model === 'string' ? req.body.model : bot.promptConfig.model;
+    const thinkingLevel =
+      typeof req.body?.thinkingLevel === 'string'
+        ? req.body.thinkingLevel
+        : bot.promptConfig.thinkingLevel;
+
+    const result = await testProviderConnection({ provider, model, thinkingLevel });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to reach AI provider.',
+    });
+  }
+});
+
 // Dashboard API: Crawl website URL and train knowledge base
 app.post('/api/bots/:botId/crawl', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
@@ -849,6 +906,7 @@ app.get('/api/widget/:botId/config', async (req, res) => {
     res.json({
       id: bot.id,
       name: bot.name,
+      language: bot.promptConfig.language ?? 'auto',
       ...bot.widgetConfig,
     });
   } catch (err) {
@@ -918,7 +976,7 @@ app.post('/api/widget/:botId/chat', async (req, res) => {
     }
 
     const sources = await store.getSources(bot.id, optionalToken);
-    const result = await generateBotReply({
+    const result = await generateReplyWithFailover({
       bot,
       sources,
       history: session.messages,
@@ -965,12 +1023,15 @@ app.post('/api/widget/:botId/chat', async (req, res) => {
       suggestions: result.suggestions,
       needsFollowUp: looksUnresolved,
       latencyMs: result.latencyMs,
+      providerUsed: result.providerUsed,
+      modelUsed: result.modelUsed,
+      failovers: result.failovers,
       session: updatedSession,
     });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : 'Failed to generate chatbot response.';
     console.error('Widget chat error:', rawMsg);
-    const statusCode = rawMsg.includes('GEMINI_API_KEY') ? 503 : 502;
+    const statusCode = /No AI provider key/i.test(rawMsg) ? 503 : 502;
     res.status(statusCode).json({ error: rawMsg });
   }
 });
