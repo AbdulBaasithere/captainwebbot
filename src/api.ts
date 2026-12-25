@@ -42,6 +42,11 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 404 && !data.error) {
+      throw new Error(
+        `Backend API endpoint not found (${url}). If you are using a shared or published link, make sure the full-stack server is published and up to date, then refresh.`
+      );
+    }
     throw new Error(data.error || `Request failed with status ${res.status}`);
   }
   return data as T;

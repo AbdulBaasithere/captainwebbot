@@ -1154,6 +1154,12 @@ app.post('/api/widget/:botId/feedback', async (req, res) => {
 });
 
 async function startServer() {
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({
+      error: 'API endpoint not found on the server. Please refresh or republish the app.',
+    });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
